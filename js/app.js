@@ -41,6 +41,7 @@ const NAV = [
   { id: 'Pengujian', label: 'Pengujian', icon: '◇' },
   { id: 'Analisis', label: 'Analisis', icon: '△' },
   { id: 'Kuesioner', label: 'Kuesioner', icon: '☰' },
+  { id: 'sampel', label: 'Target Sampel', icon: '◎' },
   { id: 'pengaturan', label: 'Pengaturan', icon: '⚙', adminOnly: true }
 ];
 
@@ -246,7 +247,7 @@ function logout(silent) {
   if (!silent) toast('Anda sudah keluar.');
 }
 
-const APP_VER = '1.2.1';
+const APP_VER = '1.2.2';
 const HC_DEFAULT = { pembuat: 'Husni Syahuri', tahun: '2026', kontak: 'husni.mpenk@gmail.com' };
 
 function hakCipta() {
@@ -324,6 +325,7 @@ function navigate(id) {
   if (id === 'skoring') return renderSkoring();
   if (id === 'pengaturan') return renderPengaturan();
   if (id === 'Kuesioner') return renderKuesioner();
+  if (id === 'sampel') return renderSampel();
   if (SCHEMA[id]) return renderList(id);
 }
 
@@ -905,6 +907,108 @@ function renderKuesioner() {
     });
   };
   renderList('Kuesioner', { html, bind });
+}
+
+
+// ---------- Target Sampel (rujukan: Kepdirjen 10.K/MB.01/DJB.T/2023, Lampiran F "Metode Pengumpulan Data") ----------
+// Hanya Kuesioner yang punya rumus angka di Kepdirjen. Metode lain tidak menetapkan jumlah; tidak ada angka karangan di sini.
+const KETENTUAN_SAMPEL = [
+  { m: 'Kuesioner (KS)', a: 'Swa-penilaian pekerja yang ditetapkan sebagai sampel responden. Jumlah sampel dihitung dengan rumus Slovin, n = N / (1 + N·e²), batas galat (e) maksimal 5%. Indikator A (Partisipasi Pekerja Tambang) direkomendasikan memakai Proportionate Stratified Random Sampling, nh = Nh × n / N. Responden dianjurkan anonim (hanya jabatan).', k: 'Ada rumus angka' },
+  { m: 'Wawancara (WWC)', a: 'Wawancara terstruktur untuk data kuantitatif, dan wawancara mendalam kepada informan kunci untuk data kualitatif. Kepdirjen tidak menetapkan jumlah narasumber.', k: 'Tanpa angka. Pilih informan yang relevan dengan item' },
+  { m: 'FGD', a: 'Dipimpin moderator dari Tim Penilai. Peserta adalah informan kunci yang dipilih menurut relevansi (kompetensi, pengalaman praktis, keterlibatan dalam topik). Kepdirjen tidak menetapkan jumlah peserta.', k: 'Tanpa angka. Informan kunci sesuai topik' },
+  { m: 'Observasi (OBS)', a: 'Pengamatan disertai pencatatan terhadap keadaan atau perilaku objek sesuai item, bisa partisipatoris atau non-partisipatoris. Kepdirjen tidak menetapkan jumlah titik atau kejadian.', k: 'Tanpa angka. Cakup area dan kegiatan yang mewakili item' },
+  { m: 'Pengujian (PJ)', a: 'Lisan dan/atau tertulis untuk menggali pengetahuan, keterampilan, sikap kerja, atau kondisi dari target sampel (pekerja tambang) sesuai item. Kepdirjen tidak menetapkan jumlah.', k: 'Tanpa angka' },
+  { m: 'Tinjauan Dokumen (TD)', a: 'Meninjau tata cara baku dan rekaman bukti kerja yang relevan. Wajib menyiapkan hasil audit internal SMKP 2 tahun terakhir untuk perusahaan dengan izin aktif lebih dari 2 tahun.', k: 'Tanpa angka. Wajib: audit internal SMKP 2 tahun' },
+  { m: 'Analisis (ANL)', a: 'Analisis induktif: reduksi data, penyajian data, penarikan kesimpulan atau verifikasi.', k: 'Tanpa angka' }
+];
+const STRATA_CONTOH = 'Manajemen Puncak, Kepala Teknik Tambang/Penanggung Jawab Operasional, Pimpinan Departemen/Manager, Superintendent, Supervisor, Foreman, Operator/Mekanik, Helper, Non-Staf';
+
+// Rumus Slovin (dibulatkan ke bilangan terdekat, sama dengan lembar Monitoring). e dalam pecahan (0,05).
+function slovin(N, e) { N = Math.floor(Number(N)); if (!(N > 0) || !(e > 0)) return 0; return Math.min(N, Math.round(N / (1 + N * e * e))); }
+// Alokasi proporsional nh = Nh*n/N, dibulatkan dengan sisa terbesar agar jumlahnya tepat n.
+function alokasiStrata(strata, n) {
+  const N = strata.reduce((a, x) => a + x.N, 0); if (!(N > 0)) return strata.map(x => Object.assign({}, x, { n: 0 }));
+  const r = strata.map(x => { const v = x.N * n / N; return Object.assign({}, x, { n: Math.floor(v), sisa: v - Math.floor(v) }); });
+  let kurang = n - r.reduce((a, x) => a + x.n, 0);
+  r.slice().sort((a, b) => b.sisa - a.sisa).slice(0, Math.max(0, kurang)).forEach(x => { x.n++; });
+  return r;
+}
+
+const LEVEL_SAMPEL = ['Top Management', 'Middle Management', 'Pengawas', 'Specialist', 'Field Crew + Non Field Crew'];
+
+function renderSampel() {
+  const fn = (n) => Number(n).toLocaleString('id-ID');
+  let simpan = {}; try { simpan = JSON.parse(localStorage.getItem('escml_sampel2') || '{}'); } catch (e) { /* abaikan */ }
+  const rows0 = (simpan.strata && simpan.strata.length ? simpan.strata : LEVEL_SAMPEL.map(k => ({ nama: k, N: '' })));
+  $('#view').innerHTML = `
+    <div class="card"><div class="card-head"><div><h3>Target sampel kuesioner</h3>
+      <p class="muted small">Rujukan: Kepdirjen 10.K/MB.01/DJB.T/2023, Lampiran F huruf B. Isi populasi (N) tiap level jabatan dari data kepegawaian. Target dihitung dengan rumus Slovin, n = N / (1 + N·e²), galat (e) maksimal 5%, lalu dibandingkan dengan responden Form.</p></div></div>
+      <div class="form-grid" style="max-width:640px">
+        <label><span>Batas galat (e), persen. Maksimal 5</span><input id="sp-e" type="number" min="1" max="5" step="0.5" value="${esc(simpan.e || 5)}"></label>
+        <label><span>Cara menghitung target</span><select id="sp-mode">
+          <option value="level">Slovin per level, lalu dijumlah (pola lembar Monitoring)</option>
+          <option value="prop">Slovin total, dibagi proporsional (nh = Nh × n / N)</option></select></label>
+      </div>
+      <div class="table-wrap"><table class="rb-table sp-tab"><thead><tr><th>Level</th><th class="num">Populasi</th><th class="num">Target sampel</th><th class="num sp-r">Responden</th><th class="num sp-r">Capaian</th></tr></thead>
+        <tbody id="sp-body"></tbody>
+        <tfoot><tr><th>Total</th><th class="num" id="sp-N">0</th><th class="num" id="sp-n">0</th><th class="num sp-r" id="sp-rt"></th><th class="num sp-r" id="sp-pt"></th></tr></tfoot></table></div>
+      <div class="toolbar"><button class="btn secondary" id="sp-add">Tambah level</button>
+        <select id="sp-periode" aria-label="Periode pembanding">${periodeOptions()}</select>
+        <button class="btn secondary" id="sp-bandingkan">Bandingkan dengan responden Form</button></div>
+      <p class="muted small" id="sp-info"></p>
+      <p class="muted small">Level standar: Top Management, Middle Management, Pengawas, Specialist, serta Field Crew + Non Field Crew. Nama level boleh diubah, tetapi agar bisa dibandingkan nama harus sama dengan salah satu level standar. Kepdirjen memberi contoh strata: ${esc(STRATA_CONTOH)}. Capaian di atas 100% berarti responden melebihi target.</p>
+      <div id="sp-divisi"></div>
+    </div>
+    <div class="card"><div class="card-head"><div><h3>Ketentuan sampel per metode</h3>
+      <p class="muted small">Isi ringkas Kepdirjen. Hanya Kuesioner yang punya rumus jumlah. Metode lain tidak menetapkan angka, jadi aplikasi tidak menampilkan angka untuknya.</p></div></div>
+      <table class="rb-table"><thead><tr><th>Metode</th><th>Ketentuan menurut Kepdirjen</th><th>Target</th></tr></thead>
+      <tbody>${KETENTUAN_SAMPEL.map(x => `<tr><td><strong>${esc(x.m)}</strong></td><td>${esc(x.a)}</td><td>${esc(x.k)}</td></tr>`).join('')}</tbody></table></div>`;
+  $('#sp-mode').value = simpan.mode || 'level';
+  let real = null, realDivisi = null;
+  const baris = () => Array.from(document.querySelectorAll('#sp-body tr')).map(tr => ({ nama: tr.querySelector('.sp-nama').value.trim(), N: Math.max(0, Math.floor(Number(tr.querySelector('.sp-N').value) || 0)) }));
+  const gambar = (rows) => {
+    $('#sp-body').innerHTML = rows.map(r => `<tr><td><input class="sp-nama" value="${esc(r.nama)}" aria-label="Nama level"></td>
+      <td class="num"><input class="sp-N" type="number" min="0" step="1" value="${esc(r.N)}" aria-label="Populasi level" style="width:7rem"></td>
+      <td class="num sp-nh">0</td><td class="num sp-r sp-real"></td><td class="num sp-r sp-pct"></td></tr>`).join('');
+    document.querySelectorAll('#sp-body input').forEach(i => i.addEventListener('input', hitung));
+  };
+  const hitung = () => {
+    const rows = baris(), N = rows.reduce((a, x) => a + x.N, 0), mode = $('#sp-mode').value;
+    let e = Number($('#sp-e').value) / 100; if (!(e > 0)) e = 0.05;
+    const batas = e > 0.05; if (batas) e = 0.05;
+    let target, total;
+    if (mode === 'level') { target = rows.map(x => slovin(x.N, e)); total = target.reduce((a, x) => a + x, 0); }
+    else { total = slovin(N, e); target = alokasiStrata(rows, total).map(x => x.n); }
+    document.querySelectorAll('#sp-body tr').forEach((tr, i) => {
+      tr.querySelector('.sp-nh').textContent = fn(target[i]);
+      const v = real ? Number(real[rows[i].nama] || 0) : null, c = tr.querySelector('.sp-real'), pc = tr.querySelector('.sp-pct');
+      c.textContent = v === null ? '' : fn(v);
+      pc.textContent = v === null || !target[i] ? '' : Math.round(v / target[i] * 1000) / 10 + '% ' + (v >= target[i] ? '✓' : '');
+    });
+    $('#sp-N').textContent = fn(N); $('#sp-n').textContent = fn(total);
+    $('#sp-rt').textContent = real ? fn(real.__unik) : '';
+    $('#sp-pt').textContent = real && total ? Math.round(real.__unik / total * 1000) / 10 + '%' : '';
+    document.querySelectorAll('.sp-r').forEach(el => { el.style.display = real ? '' : 'none'; });
+    $('#sp-info').textContent = (batas ? 'Batas galat dibatasi 5% sesuai Kepdirjen. ' : '') + (N > 0 ? `Populasi ${fn(N)}, galat ${Math.round(e * 1000) / 10}%: target total ${fn(total)} responden.` : '');
+    try { localStorage.setItem('escml_sampel2', JSON.stringify({ e: $('#sp-e').value, mode, strata: rows })); } catch (x) { /* abaikan */ }
+  };
+  gambar(rows0);
+  $('#sp-e').addEventListener('input', hitung); $('#sp-mode').addEventListener('change', hitung);
+  $('#sp-add').addEventListener('click', () => { const r = baris(); r.push({ nama: '', N: '' }); gambar(r); hitung(); });
+  $('#sp-bandingkan').addEventListener('click', async () => {
+    const p = $('#sp-periode').value; if (!p) { toast('Pilih periode dulu.', 'error'); return; }
+    try {
+      const r = await call('ksRingkasan', { periode_id: p });
+      if (!r) { toast('Periode ini belum disinkronkan dari Form.', 'error'); return; }
+      if (!r.responden.level) { toast('Sinkron ulang dari Form di menu Kuesioner dulu (versi backend baru mencatat level jabatan).', 'error'); return; }
+      real = Object.assign({}, r.responden.level, { __unik: r.responden.unik });
+      realDivisi = r.responden.divisi || [];
+      $('#sp-divisi').innerHTML = realDivisi.length ? `<details class="pg-item" open><summary>Responden aktual per divisi / kontraktor (${realDivisi.length} teratas)</summary>
+        <table class="rb-table"><thead><tr><th>Divisi / kontraktor</th><th class="num">Responden</th></tr></thead><tbody>${realDivisi.map(d => `<tr><td>${esc(d.nama)}</td><td class="num">${fn(d.n)}</td></tr>`).join('')}</tbody></table></details>` : '';
+      hitung();
+    } catch (e) { toast(e.message, 'error'); }
+  });
+  hitung();
 }
 
 // ---------- Pengaturan ----------

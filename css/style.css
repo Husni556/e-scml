@@ -294,3 +294,10 @@ td.actions .btn { min-height: 34px; padding: .3rem .6rem; font-size: .85rem; }
 .hc-note { margin: 4px 0 0; font-size: .75rem; color: var(--muted); line-height: 1.4; }
 .hc-side { margin-top: 10px; width: 100%; background: none; border: 0; padding: 6px 4px; text-align: left; cursor: pointer; font: inherit; font-size: .75rem; line-height: 1.4; color: var(--side-text); opacity: .75; }
 .hc-side:hover, .hc-side:focus-visible { opacity: 1; text-decoration: underline; }
+
+/* Target Sampel */
+.sp-tab th { width: auto; }
+.sp-tab .sp-nama { min-width: 9rem; width: 100%; }
+.sp-tab .sp-N { min-width: 5.5rem; }
+.sp-tab td, .sp-tab th { white-space: nowrap; }
+.sp-tab td:first-child { white-space: normal; }
