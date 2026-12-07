@@ -29,6 +29,7 @@ const METHODS = [
 const NAV = [
   { id: 'dashboard', label: 'Dashboard Utama', icon: '▦' },
   { id: 'skoring', label: 'Detail Skoring & Validasi', icon: '▨', scoreOnly: true },
+  { id: 'laporan', label: 'Laporan', icon: '▧', scoreOnly: true },
   { id: 'Periode', label: 'Periode', icon: '▤' },
   { id: 'Unit', label: 'Unit', icon: '▣', adminOnly: true },
   { id: 'Item_Pengukuran', label: 'Item Pengukuran', icon: '▥', adminOnly: true },
@@ -277,7 +278,7 @@ function logout(silent) {
   if (!silent) toast('Anda sudah keluar.');
 }
 
-const APP_VER = typeof APP_VERSION === 'string' ? APP_VERSION : '1.4.0';
+const APP_VER = typeof APP_VERSION === 'string' ? APP_VERSION : '1.5.0';
 const HC_DEFAULT = { pembuat: 'Husni Syahuri', tahun: '2026', kontak: 'husni.mpenk@gmail.com' };
 
 function hakCipta() {
@@ -353,6 +354,7 @@ function navigate(id) {
   $('#view-title').textContent = item ? item.label : 'E_SCML';
   if (id === 'dashboard') return renderDashboard();
   if (id === 'skoring') return renderSkoring();
+  if (id === 'laporan') return renderLaporan();
   if (id === 'pengaturan') return renderPengaturan();
   if (id === 'Kuesioner') return renderKuesioner();
   if (id === 'sampel') return renderSampel();
