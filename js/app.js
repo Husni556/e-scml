@@ -7,10 +7,10 @@
 // ---------- Konstanta (cermin aturan server; server tetap penentu) ----------
 const WRITE = {
   admin: ['*'],
-  tim_penilai: ['Periode', 'Wawancara', 'Observasi', 'FGD_Skor', 'Tinjauan_Dokumen', 'Pengujian', 'Analisis', 'Kuesioner'],
-  observer: ['Observasi'],
-  pewawancara: ['Wawancara'],
-  fasilitator: ['FGD_Skor'],
+  tim_penilai: ['Periode', 'Wawancara', 'Observasi', 'FGD_Skor', 'Tinjauan_Dokumen', 'Pengujian', 'Analisis', 'Kuesioner', 'Catatan'],
+  observer: ['Observasi', 'Catatan'],
+  pewawancara: ['Wawancara', 'Catatan'],
+  fasilitator: ['FGD_Skor', 'Catatan'],
   approver: []
 };
 const ADMIN_ONLY = ['Unit', 'Item_Pengukuran', 'Responden', 'Pengguna'];
@@ -98,6 +98,8 @@ const ACUAN_LABEL = { WWC: 'Pertanyaan wawancara', OBS: 'Pertanyaan dan cara obs
 // ---------- State ----------
 const S = {
   idToken: null,
+  sesi: null,    // token sesi 12 jam dari server (tahan muat ulang dan offline)
+  offline: false, // true bila aplikasi dibuka dari data tersimpan di HP
   user: null,
   boot: null,
   config: {},
@@ -123,13 +125,13 @@ async function api(action, data = {}) {
       const r = await fetch(GAS_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ action, data, idToken: S.idToken })
+        body: JSON.stringify({ action, data, idToken: S.sesi ? undefined : S.idToken, sesi: S.sesi || undefined })
       });
       res = await r.json();
     } catch (e) {
-      res = { success: false, message: 'Tidak bisa terhubung ke server. Periksa koneksi.' };
+      res = { success: false, net: true, message: 'Tidak bisa terhubung ke server. Periksa koneksi.' };
     }
-    if (!res.success && /login|Sesi/i.test(res.message || '')) logout(true);
+    if (!res.success && !res.net && /login|Sesi/i.test(res.message || '')) logout(true);
     return res;
   })();
 
@@ -142,7 +144,7 @@ async function api(action, data = {}) {
 
 async function call(action, data) {
   const r = await api(action, data);
-  if (!r.success) throw new Error(r.message || 'Terjadi kesalahan.');
+  if (!r.success) { const err = new Error(r.message || 'Terjadi kesalahan.'); err.net = !!r.net; throw err; }
   return r.data;
 }
 
@@ -178,11 +180,20 @@ function setBusy(on) {
 
 // ---------- Autentikasi ----------
 async function init() {
+  // Sesi 12 jam masih berlaku: langsung masuk, tanpa Google dan tanpa sinyal.
+  const tersimpan = sesiBaca();
+  if (tersimpan) {
+    S.sesi = tersimpan.sesi;
+    S.config = lsBaca('escml_cfg') || {};
+    if (await enterApp(true)) return;
+    S.sesi = null;
+  }
   try {
     const r = await fetch(GAS_URL + '?action=config');
     const j = await r.json();
     if (!j.success) throw new Error(j.message);
     S.config = j.data;
+    lsTulis('escml_cfg', j.data);
   } catch (e) {
     $('#login-msg').textContent = 'Server belum siap: ' + e.message;
     $('#login-hc').textContent = hakCipta().kalimat;
@@ -211,13 +222,24 @@ function waitForGis(tries) {
 async function onCredential(resp) {
   S.idToken = resp.credential;
   $('#login-msg').textContent = 'Memeriksa akun…';
+  // Tukar token Google (±1 jam) dengan sesi 12 jam. Server lama tanpa aksi ini tetap jalan, hanya tanpa mode offline.
+  const m = await api('masuk');
+  if (m.success) { S.sesi = m.data.sesi; sesiTulis({ sesi: m.data.sesi, exp: m.data.exp, email: m.data.user.email }); }
+  else if (!/tidak dikenal/i.test(m.message || '')) { S.idToken = null; $('#login-msg').textContent = m.message || 'Gagal masuk.'; return; }
   await enterApp();
 }
 
-async function enterApp() {
+async function enterApp(diam) {
   setBusy(true);
   try {
-    const b = await call('boot');
+    let b;
+    const r = await api('boot');
+    if (r.success) { b = r.data; S.offline = false; snapTulis(b); }
+    else if (r.net && S.sesi) {
+      const sn = snapBaca();
+      if (!sn) throw new Error('Belum ada data tersimpan di HP. Hubungkan ke internet untuk masuk pertama kali.');
+      b = sn.boot; S.offline = true;
+    } else throw new Error(r.message || 'Gagal memuat data.');
     S.boot = b;
     S.user = b.user;
     applyConfig(b.config);
@@ -226,16 +248,24 @@ async function enterApp() {
     $('#user-chip').textContent = (S.user.nama || S.user.email) + ' · ' + S.user.peran;
     buildNav();
     if (!S.periodeId && b.periode.length) S.periodeId = String(b.periode[0].periode_id);
-    navigate(S.view || 'dashboard');
+    offlineMulai();
+    // Dibuka tanpa sinyal oleh petugas lapangan: langsung ke form isian miliknya, bukan dashboard yang butuh server.
+    const awalOffline = S.offline && !canSeeScore() ? ANTRE_SHEET.find(sh => sh !== 'Catatan' && canWrite(sh)) : null;
+    navigate(awalOffline || S.view || 'dashboard');
+    return true;
   } catch (e) {
     S.idToken = null;
+    if (diam) { sesiHapus(); S.sesi = null; return false; }
     $('#login-msg').textContent = e.message;
+    return false;
   } finally {
     setBusy(false);
   }
 }
 
 function logout(silent) {
+  sesiHapus(); snapHapus();
+  S.sesi = null;
   S.idToken = null;
   S.user = null;
   S.boot = null;
@@ -247,7 +277,7 @@ function logout(silent) {
   if (!silent) toast('Anda sudah keluar.');
 }
 
-const APP_VER = '1.2.2';
+const APP_VER = typeof APP_VERSION === 'string' ? APP_VERSION : '1.3.0';
 const HC_DEFAULT = { pembuat: 'Husni Syahuri', tahun: '2026', kontak: 'husni.mpenk@gmail.com' };
 
 function hakCipta() {
@@ -446,8 +476,8 @@ async function renderDashboard() {
     $('#dash-body').innerHTML = `<div class="kpi-grid">${kartuSkor}${progres}${kartuStatus}${kartuUlang}</div>
       <div class="two-col" style="margin-top:16px">${distribusi}${metode}</div>${peringatan}`;
   } catch (e) {
-    $('#dash-body').innerHTML = `<div class="card empty">${esc(e.message)}</div>`;
-    toast(e.message, 'error');
+    $('#dash-body').innerHTML = `<div class="card empty">${e.net ? 'Dashboard perlu sinyal. Catatan dan isian skor tetap bisa dibuat dari menu di samping, lalu terkirim saat sinyal kembali.' : esc(e.message)}</div>`;
+    if (!e.net) toast(e.message, 'error');
   }
 }
 
@@ -468,8 +498,8 @@ async function renderSkoring() {
     SK.f = { ind: '', met: '', st: '' };
     drawSkoring();
   } catch (e) {
-    $('#sk-body').innerHTML = `<div class="card empty">${esc(e.message)}</div>`;
-    toast(e.message, 'error');
+    $('#sk-body').innerHTML = `<div class="card empty">${e.net ? 'Detail skoring perlu sinyal.' : esc(e.message)}</div>`;
+    if (!e.net) toast(e.message, 'error');
   }
 }
 
@@ -621,6 +651,7 @@ async function renderList(sheet, extra) {
     const body = filtered.map(r => {
       const cells = def.cols.map(c => `<td>${fmtCell(c, r[c.k])}</td>`).join('');
       const acts = [];
+      if (r.__pend) acts.push('<span class="chip pend">menunggu kirim</span>');
       if (writable) acts.push(`<button class="btn ghost" data-act="edit" data-key="${esc(r[def.pk])}">Ubah</button>`);
       if (S.user.peran === 'admin') acts.push(`<button class="btn ghost danger" data-act="del" data-key="${esc(r[def.pk])}">Hapus</button>`);
       return `<tr>${cells}<td class="actions">${acts.join(' ')}</td></tr>`;
@@ -639,9 +670,17 @@ async function renderList(sheet, extra) {
   if (S.cache[sheet]) draw();
   try {
     const rows = await call('list', { sheet });
-    S.cache[sheet] = rows;
+    lsTulis('escml_ls_' + sheet, rows);
+    S.cache[sheet] = gabungAntre(sheet, rows);
     if (S.view === sheet) draw();
   } catch (e) {
+    const lokal = e.net ? lsBaca('escml_ls_' + sheet) : null;
+    if (lokal) {
+      S.cache[sheet] = gabungAntre(sheet, lokal);
+      if (S.view === sheet) draw();
+      toast('Offline: menampilkan data terakhir yang tersimpan di HP.');
+      return;
+    }
     $('#tbl').innerHTML = `<p class="empty">${esc(e.message)}</p>`;
     toast(e.message, 'error');
   }
@@ -682,6 +721,7 @@ function fieldHtml(f, val, readonly, sheet) {
 function openForm(sheet, row) {
   const def = SCHEMA[sheet];
   const isEdit = !!row;
+  S.editRow = row || null;
   const form = $('#modal-form');
   $('#modal-title').textContent = (isEdit ? 'Ubah ' : 'Tambah ') + def.title;
   // Kunci utama yang dibuat manual (kode, email) tidak bisa diubah saat edit
@@ -703,7 +743,7 @@ function openForm(sheet, row) {
   }
 }
 
-function closeForm() { $('#modal').hidden = true; $('.modal-box').classList.remove('wide'); }
+function closeForm() { try { ctStopMic(); } catch (e) { /* abaikan */ } $('#modal').hidden = true; $('.modal-box').classList.remove('wide'); S.catPending = null; }
 
 function collectForm(sheet) {
   const def = SCHEMA[sheet];
@@ -727,10 +767,26 @@ async function submitForm(sheet, isEdit) {
       toast(`"${f.l}" harus di antara ${f.min} dan ${f.max}.`, 'error'); return;
     }
   }
+  // Kunci baris harus ikut terkirim: tanpa ini, "Ubah" malah membuat baris baru.
+  if (isEdit && S.editRow) data[def.pk] = S.editRow[def.pk];
+  else if (!isEdit && def.pk === 'id') data.id = uid();   // id dibuat di HP supaya kirim ulang tidak menggandakan baris
   const btn = $('#modal-form button[type=submit]');
   btn.disabled = true;
   try {
-    await call('save', { sheet, row: data });
+    const pend = S.catPending;
+    const r = await api('save', { sheet, row: data });
+    if (!r.success) {
+      if (r.net && antreBisa(sheet)) {
+        antre(sheet, data);
+        if (pend && pend.sheet === sheet) antre('Catatan', { id: pend.id, periode_id: pend.periode_id, teks: pend.teks, status: 'diskor' });
+        closeForm();
+        toast('Tersimpan di HP. Dikirim otomatis saat sinyal kembali.', 'ok');
+        if (S.view === sheet) renderList(sheet);
+        return;
+      }
+      throw new Error(r.message || 'Terjadi kesalahan.');
+    }
+    if (pend && pend.sheet === sheet) { antre('Catatan', { id: pend.id, periode_id: pend.periode_id, teks: pend.teks, status: 'diskor' }); }
     closeForm();
     toast('Data tersimpan.', 'ok');
     delete S.cache[sheet];
@@ -1048,6 +1104,7 @@ function bindGlobal() {
   $('#btn-theme').addEventListener('click', cycleTheme);
   $('#btn-tentang').addEventListener('click', bukaTentang);
   $('#btn-menu').addEventListener('click', () => $('#sidebar').classList.toggle('open'));
+  offlineBind();
   $('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal') closeForm(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeForm(); });
 }

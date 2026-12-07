@@ -4,6 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>E_SCML</title>
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#133844">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Manrope:wght@600;700&display=swap" rel="stylesheet">
@@ -46,6 +50,10 @@
         <button id="btn-menu" class="btn icon ghost" aria-label="Buka menu">☰</button>
         <h2 id="view-title">Dashboard</h2>
         <div class="spacer"></div>
+        <div class="sync ok" id="sync" role="status"><i></i><span id="syncT">Tersimpan</span></div>
+        <button id="btn-catatan" class="btn ghost sm" hidden title="Catatan lapangan (tulis atau dikte suara)"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V22h2v-3.08A7 7 0 0 0 19 12h-2Z"/></svg><span class="lbl">Catatan</span></button>
+        <button id="btn-offline" class="btn ghost sm off-btn" hidden title="Simpan data di HP agar bisa dipakai tanpa sinyal"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M5 20h14v-2H5v2ZM19 9h-4V3H9v6H5l7 7 7-7Z"/></svg><span class="lbl">Siapkan offline</span></button>
+        <button id="btn-install" class="btn ghost sm" hidden title="Pasang di layar utama"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M17 1H7a2 2 0 0 0-2 2v18a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V3a2 2 0 0 0-2-2Zm-4 15-4-4h3V7h2v5h3l-4 4Z"/></svg><span class="lbl">Pasang</span></button>
         <span id="user-chip" class="chip"></span>
         <button id="btn-theme" class="btn icon ghost" aria-label="Ganti tema">◐</button>
       </header>
@@ -66,7 +74,10 @@
 
   <div id="toast" class="toast" hidden role="status"></div>
 
+  <script src="js/version.js"></script>
   <script src="js/config.js"></script>
+  <script src="js/offline.js"></script>
+  <script src="js/catatan.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>
