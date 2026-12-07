@@ -82,9 +82,9 @@ const SCHEMA = {
     { k: 'aktif', l: 'Aktif', t: 'bool' }
   ] },
   Wawancara: { title: 'Wawancara', pk: 'id', cols: [PERIODE_F, ITEM_F, { k: 'responden_id', l: 'Responden', t: 'responden' }, SKOR_F, CATATAN_F] },
-  Observasi: { title: 'Observasi', pk: 'id', cols: [PERIODE_F, ITEM_F, { k: 'area', l: 'Area' }, SKOR_F, CATATAN_F, { k: 'bukti_link', l: 'Link bukti' }] },
-  FGD_Skor: { title: 'FGD', pk: 'id', cols: [PERIODE_F, { k: 'sesi', l: 'Sesi' }, ITEM_F, { k: 'kelompok', l: 'Kelompok', t: 'select', opts: KELOMPOK, req: true }, SKOR_F, CATATAN_F] },
-  Tinjauan_Dokumen: { title: 'Tinjauan Dokumen', pk: 'id', cols: [PERIODE_F, ITEM_F, { k: 'judul_dokumen', l: 'Judul dokumen', req: true }, SKOR_F, { k: 'link', l: 'Link' }, CATATAN_F] },
+  Observasi: { title: 'Observasi', pk: 'id', cols: [PERIODE_F, ITEM_F, { k: 'area', l: 'Area' }, SKOR_F, CATATAN_F, { k: 'bukti_link', l: 'Bukti (foto, dokumen, tautan)', t: 'lampiran' }] },
+  FGD_Skor: { title: 'FGD', pk: 'id', cols: [PERIODE_F, { k: 'sesi', l: 'Grup / sesi FGD', h: 'Beri nama berbeda untuk tiap grup, misal "Pengawas grup 1", "Grup 2". Tiap grup dinilai sendiri; nilai FGD item = grup TERENDAH.' }, ITEM_F, { k: 'kelompok', l: 'Kelompok', t: 'select', opts: KELOMPOK, req: true }, SKOR_F, CATATAN_F] },
+  Tinjauan_Dokumen: { title: 'Tinjauan Dokumen', pk: 'id', cols: [PERIODE_F, ITEM_F, { k: 'judul_dokumen', l: 'Judul dokumen', req: true }, SKOR_F, { k: 'link', l: 'Berkas / tautan', t: 'lampiran' }, CATATAN_F] },
   Pengujian: { title: 'Pengujian', pk: 'id', cols: [PERIODE_F, ITEM_F, { k: 'hasil', l: 'Hasil' }, SKOR_F, CATATAN_F] },
   Analisis: { title: 'Analisis', pk: 'id', cols: [PERIODE_F, ITEM_F, SKOR_F, CATATAN_F] },
   Kuesioner: { title: 'Kuesioner', pk: 'id', cols: [PERIODE_F, ITEM_F, SKOR_F, CATATAN_F] }
@@ -277,7 +277,7 @@ function logout(silent) {
   if (!silent) toast('Anda sudah keluar.');
 }
 
-const APP_VER = typeof APP_VERSION === 'string' ? APP_VERSION : '1.3.0';
+const APP_VER = typeof APP_VERSION === 'string' ? APP_VERSION : '1.4.0';
 const HC_DEFAULT = { pembuat: 'Husni Syahuri', tahun: '2026', kontak: 'husni.mpenk@gmail.com' };
 
 function hakCipta() {
@@ -371,6 +371,7 @@ function refName(type, v) {
 
 function fmtCell(col, v) {
   if (col.t === 'bool') return isTrue(v) ? 'Ya' : 'Tidak';
+  if (col.t === 'lampiran') return lampiranCell(v);
   if (['periode', 'item', 'responden', 'unit'].includes(col.t)) return esc(refName(col.t, v));
   return esc(v);
 }
@@ -615,6 +616,27 @@ function drawSkRows() {
   $('#sk-rows').innerHTML = rows.join('') || '<tr><td colspan="11" class="empty">Tidak ada item yang cocok dengan filter.</td></tr>';
 }
 
+// ---------- FGD: nilai tiap grup dan nilai yang dipakai ----------
+// Aturan (sama dengan backend agregatMetode_): grup = kelompok + sesi; per grup dirata-rata per item; nilai FGD item = grup TERENDAH.
+function fgdRingkas(rows) {
+  const box = $('#fgd-ring'); if (!box) return;
+  const info = '<p class="muted small">Tiap grup (kelompok + nama grup/sesi) dinilai sendiri. Bila satu kelompok punya beberapa grup, atau ada banyak kelompok, nilai FGD item yang dipakai adalah <strong>grup terendah</strong>. Beri nama grup yang berbeda di kolom "Grup / sesi FGD".</p>';
+  const per = {};
+  rows.forEach(r => {
+    const sk = Number(String(r.skor).replace(',', '.')); if (r.skor === '' || r.skor == null || !(sk >= 1)) return;
+    const g = (r.kelompok || '-') + (String(r.sesi || '').trim() ? ' · ' + String(r.sesi).trim() : '');
+    const gk = (r.kelompok || '-') + '|' + String(r.sesi || '').trim().toLowerCase();
+    const o = per[r.kode_item] = per[r.kode_item] || {}; const x = o[gk] = o[gk] || { g, s: 0, n: 0 }; x.s += sk; x.n++;
+  });
+  const kodes = Object.keys(per).sort((a, b) => String(a).localeCompare(String(b), undefined, { numeric: true }));
+  if (!kodes.length) { box.innerHTML = '<h3>Nilai per grup</h3>' + info; return; }
+  box.innerHTML = '<h3>Nilai per grup dan nilai yang dipakai</h3>' + info + '<div class="table-wrap"><table class="rb-table sp-tab"><thead><tr><th>Item</th><th>Rata-rata tiap grup</th><th class="num">Dipakai (terendah)</th></tr></thead><tbody>' +
+    kodes.map(k => {
+      const gs = Object.values(per[k]).map(x => ({ g: x.g, v: x.s / x.n })), min = Math.min.apply(null, gs.map(x => x.v));
+      return `<tr><td><strong>${esc(k)}</strong></td><td>${gs.map(x => `<span class="gchip${x.v === min && gs.length > 1 ? ' min' : ''}">${esc(x.g)}: ${fmt(x.v, 2)}</span>`).join(' ')}</td><td class="num"><strong>${fmt(min, 2)}</strong></td></tr>`;
+    }).join('') + '</tbody></table></div>';
+}
+
 // ---------- Tabel daftar ----------
 async function renderList(sheet, extra) {
   const def = SCHEMA[sheet];
@@ -631,7 +653,8 @@ async function renderList(sheet, extra) {
       ${metode ? '<button class="btn ghost" id="btn-panduan">Panduan &amp; rubrik</button>' : ''}
       ${writable ? '<button class="btn" id="btn-tambah">+ Tambah</button>' : ''}
     </div>
-    <div class="card table-wrap" id="tbl"><p class="empty">Memuat…</p></div>`;
+    <div class="card table-wrap" id="tbl"><p class="empty">Memuat…</p></div>
+    ${sheet === 'FGD_Skor' ? '<div class="card" id="fgd-ring"></div>' : ''}`;
   if (extra && extra.bind) extra.bind();
   if (metode) $('#btn-panduan').addEventListener('click', () => openPanduan(sheet));
 
@@ -646,6 +669,7 @@ async function renderList(sheet, extra) {
     const filtered = rows.filter(r =>
       (!pid || String(r.periode_id) === pid) &&
       (!q || def.cols.some(c => String(refName(c.t, r[c.k]) ?? r[c.k] ?? '').toLowerCase().includes(q))));
+    if (sheet === 'FGD_Skor') fgdRingkas(filtered);
     if (!filtered.length) { $('#tbl').innerHTML = '<p class="empty">Belum ada data.</p>'; return; }
     const head = def.cols.map(c => `<th>${esc(c.l)}</th>`).join('') + '<th></th>';
     const body = filtered.map(r => {
@@ -688,8 +712,9 @@ async function renderList(sheet, extra) {
 
 // ---------- Form (modal) ----------
 function fieldHtml(f, val, readonly, sheet) {
+  if (f.t === 'lampiran') return lampiranFieldHtml(f, val);
   const id = 'fld-' + f.k;
-  const req = f.req ? ' required' : '';
+  const req = f.req && !(f.k === 'skor' && S.editRow) ? ' required' : '';   // skor boleh dikosongkan saat Ubah
   const label = `<span class="${f.req ? 'req' : ''}">${esc(f.l)}</span>`;
   const v = val === undefined || val === null ? '' : val;
   let input;
@@ -715,18 +740,21 @@ function fieldHtml(f, val, readonly, sheet) {
     input = `<input id="${id}" name="${f.k}" type="${type}" value="${esc(v)}" ${attrs}${req}${readonly ? ' readonly' : ''}>`;
   }
   const slot = f.t === 'item' ? '<div class="pg-slot" id="pg-slot"></div>' : '';
-  return `<label>${label}${input}</label>${slot}`;
+  const hint = f.h ? `<small class="muted fld-h">${esc(f.h)}</small>` : '';
+  const kosong = (f.k === 'skor' && SHEET_METODE[sheet]) ? '<div class="skor-aksi"><button type="button" class="btn ghost sm" id="skor-kosong">Kosongkan skor</button><span class="muted small">Atau ketuk baris rubrik di atas untuk memilih skor.</span></div>' : '';
+  return `<label>${label}${input}${hint}</label>${kosong}${slot}`;
 }
 
-function openForm(sheet, row) {
+function openForm(sheet, row, pre) {
   const def = SCHEMA[sheet];
   const isEdit = !!row;
   S.editRow = row || null;
   const form = $('#modal-form');
+  form.onclick = null;
   $('#modal-title').textContent = (isEdit ? 'Ubah ' : 'Tambah ') + def.title;
   // Kunci utama yang dibuat manual (kode, email) tidak bisa diubah saat edit
   const pkReadonly = isEdit && ['kode', 'email'].includes(def.pk);
-  form.innerHTML = def.cols.map(f => fieldHtml(f, row ? row[f.k] : undefined, pkReadonly && f.k === def.pk, sheet)).join('') +
+  form.innerHTML = def.cols.map(f => fieldHtml(f, row ? row[f.k] : (pre ? pre[f.k] : undefined), pkReadonly && f.k === def.pk, sheet)).join('') +
     `<div class="form-actions"><button type="button" class="btn ghost" id="fm-batal">Batal</button><button type="submit" class="btn">Simpan</button></div>`;
   $('#modal').hidden = false;
   $('#fm-batal').addEventListener('click', closeForm);
@@ -737,10 +765,22 @@ function openForm(sheet, row) {
   // Rubrik dan acuan pertanyaan tampil begitu item dipilih
   const itemEl = document.getElementById('fld-kode_item');
   if (itemEl && SHEET_METODE[sheet]) {
-    const tampil = () => { $('#pg-slot').innerHTML = itemEl.value ? panduanHtml(SHEET_METODE[sheet], itemEl.value) : ''; };
+    const skorEl = document.getElementById('fld-skor');
+    const tampil = () => { $('#pg-slot').innerHTML = itemEl.value ? panduanHtml(SHEET_METODE[sheet], itemEl.value, { klik: true, skor: skorEl ? skorEl.value : '' }) : ''; };
+    const tandai = () => rubrikTandai($('#pg-slot'), skorEl ? skorEl.value : '');
     itemEl.addEventListener('change', tampil);
     loadPanduan().then(tampil);
+    if (skorEl) {
+      skorEl.addEventListener('input', tandai);
+      $('#pg-slot').addEventListener('click', (e) => {
+        const tr = e.target.closest('tr[data-skor]'); if (!tr) return;
+        skorEl.value = skorEl.value === tr.dataset.skor ? '' : tr.dataset.skor; tandai();
+      });
+      const kb = document.getElementById('skor-kosong');
+      if (kb) kb.addEventListener('click', () => { skorEl.value = ''; tandai(); });
+    }
   }
+  lampiranBind(sheet);
 }
 
 function closeForm() { try { ctStopMic(); } catch (e) { /* abaikan */ } $('#modal').hidden = true; $('.modal-box').classList.remove('wide'); S.catPending = null; }
@@ -762,7 +802,7 @@ async function submitForm(sheet, isEdit) {
   const def = SCHEMA[sheet];
   const data = collectForm(sheet);
   for (const f of def.cols) {
-    if (f.req && (data[f.k] === '' || data[f.k] === undefined)) { toast(`"${f.l}" wajib diisi.`, 'error'); return; }
+    if (f.req && !(f.k === 'skor' && isEdit) && (data[f.k] === '' || data[f.k] === undefined)) { toast(`"${f.l}" wajib diisi.`, 'error'); return; }
     if (f.t === 'number' && data[f.k] !== '' && (isNaN(data[f.k]) || (f.min !== undefined && data[f.k] < f.min) || (f.max !== undefined && data[f.k] > f.max))) {
       toast(`"${f.l}" harus di antara ${f.min} dan ${f.max}.`, 'error'); return;
     }
@@ -841,7 +881,8 @@ function loadPanduan() {
 
 const nl2br = (t) => esc(t).replace(/\n/g, '<br>');
 
-function panduanHtml(metode, kode) {
+function panduanHtml(metode, kode, opts) {
+  opts = opts || {};
   const P = S.panduan;
   if (!P) return '<p class="muted small">Panduan belum termuat. Muat ulang halaman bila tidak muncul.</p>';
   const rub = P.rubrik[kode];
@@ -853,11 +894,25 @@ function panduanHtml(metode, kode) {
   if (m && m.kelompok && m.kelompok.length) h += `<div class="pg-blok"><strong>Kelompok FGD yang menilai item ini</strong><div>${m.kelompok.map(k => `<span class="chip">${esc(k)}</span>`).join(' ')}</div></div>`;
   if (m && m.acuan) h += `<div class="pg-blok"><strong>${esc(ACUAN_LABEL[metode] || 'Acuan')}</strong><div>${nl2br(m.acuan)}</div></div>`;
   if (rub) {
-    h += '<table class="rb-table"><tbody>' + rub.map((t, i) =>
-      `<tr><th scope="row">${i + 1}<br><span class="cat cat-${P.tingkat[i]}">${esc(P.tingkat[i])}</span></th><td>${esc(t)}</td></tr>`).join('') + '</tbody></table>';
+    const klik = !!opts.klik;
+    if (klik) h += '<p class="muted small rb-petunjuk">Ketuk satu baris untuk memilih skornya. Ketuk lagi untuk mengosongkan.</p>';
+    h += `<table class="rb-table${klik ? ' rb-klik' : ''}"><tbody>` + rub.map((t, i) =>
+      `<tr${klik ? ` data-skor="${i + 1}" tabindex="0" role="button" aria-pressed="${String(opts.skor) === String(i + 1)}"` : ''}${String(opts.skor) === String(i + 1) ? ' class="pilih"' : ''}><th scope="row">${i + 1}<br><span class="cat cat-${P.tingkat[i]}">${esc(P.tingkat[i])}</span></th><td>${esc(t)}</td></tr>`).join('') + '</tbody></table>';
   }
   return h + '</div>';
 }
+
+// Tandai baris rubrik sesuai skor terpilih (hanya bilangan bulat 1–5 yang cocok dengan baris)
+function rubrikTandai(root, skor) {
+  if (!root) return;
+  root.querySelectorAll('tr[data-skor]').forEach(tr => {
+    const on = String(skor) === tr.dataset.skor;
+    tr.classList.toggle('pilih', on); tr.setAttribute('aria-pressed', on);
+  });
+}
+
+// Sheet yang satu barisnya = satu skor per periode dan item: skor bisa langsung disimpan dari rubrik
+const SKOR_LANGSUNG = ['Tinjauan_Dokumen', 'Analisis'];
 
 // Jendela referensi: semua item satu metode beserta rubrik dan acuannya (dibuka dari tombol "Panduan & rubrik")
 async function openPanduan(sheet) {
@@ -867,7 +922,10 @@ async function openPanduan(sheet) {
   const form = $('#modal-form');
   $('#modal-title').textContent = 'Panduan & rubrik — ' + SCHEMA[sheet].title;
   $('.modal-box').classList.add('wide');
+  const bisa = canWrite(sheet), langsung = bisa && SKOR_LANGSUNG.includes(sheet);
   form.innerHTML = `<input id="pg-cari" type="search" placeholder="Cari kode atau nama item…" aria-label="Cari item">
+    ${bisa ? `<div class="toolbar"><select id="pg-per" aria-label="Periode penilaian">${periodeOptions()}</select></div>
+    <p class="muted small">${langsung ? 'Ketuk baris rubrik untuk langsung menyimpan skor item pada periode di atas. Ketuk skor yang sama untuk mengosongkannya.' : 'Ketuk baris rubrik untuk membuka isian skor yang sudah terisi.'}</p>` : ''}
     <p class="muted small">${items.length} item untuk metode ini. Ketuk item untuk melihat rubrik dan acuan.</p>
     <div id="pg-list">${items.map(i => `<details class="pg-item" data-q="${esc((i.kode + ' ' + i.item).toLowerCase())}"><summary><strong>${esc(i.kode)}</strong> ${esc(i.item)}</summary><div class="pg-isi" data-kode="${esc(i.kode)}"></div></details>`).join('')}</div>`;
   form.onsubmit = (e) => e.preventDefault();
@@ -875,12 +933,50 @@ async function openPanduan(sheet) {
   $('#modal-close').onclick = closeForm;
   form.querySelectorAll('details').forEach(d => d.addEventListener('toggle', () => {
     const box = d.querySelector('.pg-isi');
-    if (d.open && !box.innerHTML) box.innerHTML = panduanHtml(metode, box.dataset.kode);
+    if (d.open && !box.innerHTML) { box.innerHTML = panduanHtml(metode, box.dataset.kode, { klik: bisa }); if (langsung) pgSkorSaatIni(sheet, box); }
   }));
+  if (bisa) {
+    $('#pg-per').value = S.periodeId || $('#pg-per').value;
+    $('#pg-per').addEventListener('change', (e) => { S.periodeId = e.target.value; form.querySelectorAll('.pg-isi').forEach(b => { if (b.innerHTML && langsung) pgSkorSaatIni(sheet, b); }); });
+    form.onclick = (e) => {
+      const tr = e.target.closest('tr[data-skor]'); if (!tr || !$('#pg-per')) return;
+      const box = tr.closest('.pg-isi'); const per = $('#pg-per').value;
+      if (!per) { toast('Pilih periode dulu.', 'error'); return; }
+      if (langsung) pgSimpanSkor(sheet, box, per, Number(tr.dataset.skor));
+      else { closeForm(); openForm(sheet, null, { periode_id: per, kode_item: box.dataset.kode, skor: tr.dataset.skor }); }
+    };
+  }
   $('#pg-cari').addEventListener('input', (e) => {
     const q = e.target.value.toLowerCase();
     form.querySelectorAll('details').forEach(d => { d.hidden = q && !d.dataset.q.includes(q); });
   });
+}
+
+// Baris milik saya untuk periode dan item ini (satu skor per item pada sheet SKOR_LANGSUNG)
+async function pgBarisSaya(sheet, per, kode) {
+  if (!S.cache[sheet]) { try { S.cache[sheet] = gabungAntre(sheet, await call('list', { sheet })); } catch (e) { return null; } }
+  return (S.cache[sheet] || []).find(r => String(r.periode_id) === String(per) && String(r.kode_item) === String(kode) && String(r.dibuat_oleh || '').toLowerCase() === String(S.user.email || '').toLowerCase()) || null;
+}
+async function pgSkorSaatIni(sheet, box) {
+  const r = await pgBarisSaya(sheet, $('#pg-per').value, box.dataset.kode);
+  rubrikTandai(box, r ? String(r.skor) : '');
+  let lb = box.querySelector('.pg-badge');
+  if (!lb) { lb = document.createElement('p'); lb.className = 'pg-badge small'; box.prepend(lb); }
+  lb.innerHTML = r && r.skor !== '' && r.skor !== undefined ? `Skor tersimpan periode ini: <strong>${esc(String(r.skor).replace('.', ','))}</strong>` : '<span class="muted">Belum ada skor untuk periode ini.</span>';
+}
+async function pgSimpanSkor(sheet, box, per, skor) {
+  const kode = box.dataset.kode;
+  const ada = await pgBarisSaya(sheet, per, kode);
+  const sama = ada && Number(ada.skor) === skor && ada.skor !== '';
+  const row = ada ? { id: ada.id, periode_id: per, kode_item: kode, skor: sama ? '' : skor } : { id: uid(), periode_id: per, kode_item: kode, skor };
+  if (!ada && sheet === 'Tinjauan_Dokumen') row.judul_dokumen = '';
+  const r = await api('save', { sheet, row });
+  if (!r.success) {
+    if (r.net && antreBisa(sheet)) { antre(sheet, row); toast('Tersimpan di HP. Dikirim otomatis saat sinyal kembali.', 'ok'); }
+    else { toast(r.message || 'Gagal menyimpan skor.', 'error'); return; }
+  } else toast(sama ? 'Skor dikosongkan.' : 'Skor ' + skor + ' tersimpan.', 'ok');
+  delete S.cache[sheet];
+  await pgSkorSaatIni(sheet, box);
 }
 
 // ---------- Kuesioner: sinkron dari respons Google Form ----------
@@ -994,63 +1090,81 @@ const LEVEL_SAMPEL = ['Top Management', 'Middle Management', 'Pengawas', 'Specia
 
 function renderSampel() {
   const fn = (n) => Number(n).toLocaleString('id-ID');
-  let simpan = {}; try { simpan = JSON.parse(localStorage.getItem('escml_sampel2') || '{}'); } catch (e) { /* abaikan */ }
-  const rows0 = (simpan.strata && simpan.strata.length ? simpan.strata : LEVEL_SAMPEL.map(k => ({ nama: k, N: '' })));
+  let simpan = {};
+  try { simpan = JSON.parse(localStorage.getItem('escml_sampel3') || 'null') || JSON.parse(localStorage.getItem('escml_sampel2') || '{}'); } catch (e) { /* abaikan */ }
+  const standar = () => LEVEL_SAMPEL.map(k => ({ nama: k, N: '' }));
+  const rows0 = (simpan.strata && simpan.strata.length ? simpan.strata : standar());
   $('#view').innerHTML = `
     <div class="card"><div class="card-head"><div><h3>Target sampel kuesioner</h3>
-      <p class="muted small">Rujukan: Kepdirjen 10.K/MB.01/DJB.T/2023, Lampiran F huruf B. Isi populasi (N) tiap level jabatan dari data kepegawaian. Target dihitung dengan rumus Slovin, n = N / (1 + N·e²), galat (e) maksimal 5%, lalu dibandingkan dengan responden Form.</p></div></div>
+      <p class="muted small">Rujukan: Kepdirjen 10.K/MB.01/DJB.T/2023, Lampiran F huruf B. Cukup isi jumlah seluruh pekerja, target sampel langsung muncul (rumus Slovin, n = N / (1 + N·e²), galat maksimal 5%).</p></div></div>
       <div class="form-grid" style="max-width:640px">
+        <label><span>Jumlah seluruh pekerja (N)</span><input id="sp-Ntot" type="number" min="0" step="1" inputmode="numeric" value="${esc(simpan.Ntot || '')}" placeholder="mis. 7609"></label>
         <label><span>Batas galat (e), persen. Maksimal 5</span><input id="sp-e" type="number" min="1" max="5" step="0.5" value="${esc(simpan.e || 5)}"></label>
-        <label><span>Cara menghitung target</span><select id="sp-mode">
-          <option value="level">Slovin per level, lalu dijumlah (pola lembar Monitoring)</option>
-          <option value="prop">Slovin total, dibagi proporsional (nh = Nh × n / N)</option></select></label>
       </div>
-      <div class="table-wrap"><table class="rb-table sp-tab"><thead><tr><th>Level</th><th class="num">Populasi</th><th class="num">Target sampel</th><th class="num sp-r">Responden</th><th class="num sp-r">Capaian</th></tr></thead>
-        <tbody id="sp-body"></tbody>
-        <tfoot><tr><th>Total</th><th class="num" id="sp-N">0</th><th class="num" id="sp-n">0</th><th class="num sp-r" id="sp-rt"></th><th class="num sp-r" id="sp-pt"></th></tr></tfoot></table></div>
-      <div class="toolbar"><button class="btn secondary" id="sp-add">Tambah level</button>
-        <select id="sp-periode" aria-label="Periode pembanding">${periodeOptions()}</select>
-        <button class="btn secondary" id="sp-bandingkan">Bandingkan dengan responden Form</button></div>
+      <div class="sp-hasil" aria-live="polite"><span class="muted">Target sampel</span><strong id="sp-big">–</strong><span class="muted" id="sp-ket"></span></div>
+      <details class="pg-item" id="sp-rinci" ${simpan.buka ? 'open' : ''}><summary>Rincian per level jabatan (opsional)</summary>
+        <p class="muted small">Isi populasi tiap level bila ingin target per level dan ingin membandingkan dengan responden Form. Bila terisi, jumlah di sini menggantikan isian di atas. Tombol ✕ menghapus level yang tidak diperlukan.</p>
+        <div class="form-grid" style="max-width:640px"><label><span>Cara menghitung target</span><select id="sp-mode">
+          <option value="level">Slovin per level, lalu dijumlah (pola lembar Monitoring)</option>
+          <option value="prop">Slovin total, dibagi proporsional (nh = Nh × n / N)</option></select></label></div>
+        <div class="table-wrap"><table class="rb-table sp-tab"><thead><tr><th>Level</th><th class="num">Populasi</th><th class="num">Target sampel</th><th class="num sp-r">Responden</th><th class="num sp-r">Capaian</th><th></th></tr></thead>
+          <tbody id="sp-body"></tbody>
+          <tfoot><tr><th>Total</th><th class="num" id="sp-N">0</th><th class="num" id="sp-n">0</th><th class="num sp-r" id="sp-rt"></th><th class="num sp-r" id="sp-pt"></th><th></th></tr></tfoot></table></div>
+        <div class="toolbar"><button class="btn secondary" id="sp-add">+ Tambah level</button><button class="btn ghost" id="sp-reset">Pulihkan level standar</button></div>
+        <div class="toolbar"><select id="sp-periode" aria-label="Periode pembanding">${periodeOptions()}</select>
+          <button class="btn secondary" id="sp-bandingkan">Bandingkan dengan responden Form</button></div>
+        <p class="muted small">Level standar: ${esc(LEVEL_SAMPEL.join(', '))}. Agar bisa dibandingkan dengan responden Form, nama level harus sama dengan salah satu level standar. Capaian di atas 100% berarti responden melebihi target.</p>
+        <div id="sp-divisi"></div></details>
       <p class="muted small" id="sp-info"></p>
-      <p class="muted small">Level standar: Top Management, Middle Management, Pengawas, Specialist, serta Field Crew + Non Field Crew. Nama level boleh diubah, tetapi agar bisa dibandingkan nama harus sama dengan salah satu level standar. Kepdirjen memberi contoh strata: ${esc(STRATA_CONTOH)}. Capaian di atas 100% berarti responden melebihi target.</p>
-      <div id="sp-divisi"></div>
+      <p class="muted small">Kepdirjen memberi contoh strata: ${esc(STRATA_CONTOH)}.</p>
     </div>
     <div class="card"><div class="card-head"><div><h3>Ketentuan sampel per metode</h3>
       <p class="muted small">Isi ringkas Kepdirjen. Hanya Kuesioner yang punya rumus jumlah. Metode lain tidak menetapkan angka, jadi aplikasi tidak menampilkan angka untuknya.</p></div></div>
       <table class="rb-table"><thead><tr><th>Metode</th><th>Ketentuan menurut Kepdirjen</th><th>Target</th></tr></thead>
       <tbody>${KETENTUAN_SAMPEL.map(x => `<tr><td><strong>${esc(x.m)}</strong></td><td>${esc(x.a)}</td><td>${esc(x.k)}</td></tr>`).join('')}</tbody></table></div>`;
   $('#sp-mode').value = simpan.mode || 'level';
-  let real = null, realDivisi = null;
-  const baris = () => Array.from(document.querySelectorAll('#sp-body tr')).map(tr => ({ nama: tr.querySelector('.sp-nama').value.trim(), N: Math.max(0, Math.floor(Number(tr.querySelector('.sp-N').value) || 0)) }));
+  let real = null;
+  const baris = () => Array.from(document.querySelectorAll('#sp-body tr')).filter(tr => tr.querySelector('.sp-nama')).map(tr => ({ nama: tr.querySelector('.sp-nama').value.trim(), N: Math.max(0, Math.floor(Number(tr.querySelector('.sp-N').value) || 0)) }));
   const gambar = (rows) => {
-    $('#sp-body').innerHTML = rows.map(r => `<tr><td><input class="sp-nama" value="${esc(r.nama)}" aria-label="Nama level"></td>
+    $('#sp-body').innerHTML = rows.map((r, i) => `<tr><td><input class="sp-nama" value="${esc(r.nama)}" aria-label="Nama level"></td>
       <td class="num"><input class="sp-N" type="number" min="0" step="1" value="${esc(r.N)}" aria-label="Populasi level" style="width:7rem"></td>
-      <td class="num sp-nh">0</td><td class="num sp-r sp-real"></td><td class="num sp-r sp-pct"></td></tr>`).join('');
+      <td class="num sp-nh">0</td><td class="num sp-r sp-real"></td><td class="num sp-r sp-pct"></td>
+      <td><button type="button" class="btn ghost danger sm sp-del" data-i="${i}" aria-label="Hapus level ${esc(r.nama)}">✕</button></td></tr>`).join('')
+      || '<tr><td colspan="6" class="empty">Tidak ada level. Tambah level, atau pulihkan level standar.</td></tr>';
     document.querySelectorAll('#sp-body input').forEach(i => i.addEventListener('input', hitung));
+    document.querySelectorAll('.sp-del').forEach(b => b.addEventListener('click', () => { const r = baris(); r.splice(Number(b.dataset.i), 1); gambar(r); hitung(); }));
   };
   const hitung = () => {
-    const rows = baris(), N = rows.reduce((a, x) => a + x.N, 0), mode = $('#sp-mode').value;
+    const rows = baris(), sumN = rows.reduce((a, x) => a + x.N, 0), mode = $('#sp-mode').value, rinci = sumN > 0;
+    const Ntot = Math.max(0, Math.floor(Number($('#sp-Ntot').value) || 0));
+    const N = rinci ? sumN : Ntot;
     let e = Number($('#sp-e').value) / 100; if (!(e > 0)) e = 0.05;
     const batas = e > 0.05; if (batas) e = 0.05;
-    let target, total;
-    if (mode === 'level') { target = rows.map(x => slovin(x.N, e)); total = target.reduce((a, x) => a + x, 0); }
-    else { total = slovin(N, e); target = alokasiStrata(rows, total).map(x => x.n); }
+    let target = rows.map(() => 0), total;
+    if (rinci && mode === 'level') { target = rows.map(x => slovin(x.N, e)); total = target.reduce((a, x) => a + x, 0); }
+    else { total = slovin(N, e); if (rinci) target = alokasiStrata(rows, total).map(x => x.n); }
+    $('#sp-Ntot').disabled = rinci;
     document.querySelectorAll('#sp-body tr').forEach((tr, i) => {
-      tr.querySelector('.sp-nh').textContent = fn(target[i]);
+      const nh = tr.querySelector('.sp-nh'); if (!nh) return;
+      nh.textContent = fn(target[i] || 0);
       const v = real ? Number(real[rows[i].nama] || 0) : null, c = tr.querySelector('.sp-real'), pc = tr.querySelector('.sp-pct');
       c.textContent = v === null ? '' : fn(v);
       pc.textContent = v === null || !target[i] ? '' : Math.round(v / target[i] * 1000) / 10 + '% ' + (v >= target[i] ? '✓' : '');
     });
-    $('#sp-N').textContent = fn(N); $('#sp-n').textContent = fn(total);
+    $('#sp-N').textContent = fn(sumN); $('#sp-n').textContent = fn(rinci ? total : 0);
     $('#sp-rt').textContent = real ? fn(real.__unik) : '';
     $('#sp-pt').textContent = real && total ? Math.round(real.__unik / total * 1000) / 10 + '%' : '';
     document.querySelectorAll('.sp-r').forEach(el => { el.style.display = real ? '' : 'none'; });
-    $('#sp-info').textContent = (batas ? 'Batas galat dibatasi 5% sesuai Kepdirjen. ' : '') + (N > 0 ? `Populasi ${fn(N)}, galat ${Math.round(e * 1000) / 10}%: target total ${fn(total)} responden.` : '');
-    try { localStorage.setItem('escml_sampel2', JSON.stringify({ e: $('#sp-e').value, mode, strata: rows })); } catch (x) { /* abaikan */ }
+    $('#sp-big').textContent = N > 0 ? fn(total) : '–';
+    $('#sp-ket').textContent = N > 0 ? `responden dari ${fn(N)} pekerja (galat ${Math.round(e * 1000) / 10}%)` + (real && total ? `. Responden Form: ${fn(real.__unik)} (${Math.round(real.__unik / total * 1000) / 10}%)` : '') : 'Isi jumlah pekerja di atas.';
+    $('#sp-info').textContent = (batas ? 'Batas galat dibatasi 5% sesuai Kepdirjen. ' : '') + (rinci ? `Memakai rincian level (${mode === 'level' ? 'Slovin per level, dijumlah' : 'Slovin total, proporsional'}).` : '');
+    try { localStorage.setItem('escml_sampel3', JSON.stringify({ e: $('#sp-e').value, mode, Ntot: $('#sp-Ntot').value, strata: rows, buka: $('#sp-rinci').open })); } catch (x) { /* abaikan */ }
   };
   gambar(rows0);
-  $('#sp-e').addEventListener('input', hitung); $('#sp-mode').addEventListener('change', hitung);
-  $('#sp-add').addEventListener('click', () => { const r = baris(); r.push({ nama: '', N: '' }); gambar(r); hitung(); });
+  $('#sp-Ntot').addEventListener('input', hitung); $('#sp-e').addEventListener('input', hitung); $('#sp-mode').addEventListener('change', hitung);
+  $('#sp-rinci').addEventListener('toggle', hitung);
+  $('#sp-add').addEventListener('click', () => { const r = baris(); r.push({ nama: '', N: '' }); gambar(r); hitung(); const n = document.querySelectorAll('.sp-nama'); n[n.length - 1].focus(); });
+  $('#sp-reset').addEventListener('click', () => { gambar(standar()); hitung(); });
   $('#sp-bandingkan').addEventListener('click', async () => {
     const p = $('#sp-periode').value; if (!p) { toast('Pilih periode dulu.', 'error'); return; }
     try {
@@ -1058,7 +1172,7 @@ function renderSampel() {
       if (!r) { toast('Periode ini belum disinkronkan dari Form.', 'error'); return; }
       if (!r.responden.level) { toast('Sinkron ulang dari Form di menu Kuesioner dulu (versi backend baru mencatat level jabatan).', 'error'); return; }
       real = Object.assign({}, r.responden.level, { __unik: r.responden.unik });
-      realDivisi = r.responden.divisi || [];
+      const realDivisi = r.responden.divisi || [];
       $('#sp-divisi').innerHTML = realDivisi.length ? `<details class="pg-item" open><summary>Responden aktual per divisi / kontraktor (${realDivisi.length} teratas)</summary>
         <table class="rb-table"><thead><tr><th>Divisi / kontraktor</th><th class="num">Responden</th></tr></thead><tbody>${realDivisi.map(d => `<tr><td>${esc(d.nama)}</td><td class="num">${fn(d.n)}</td></tr>`).join('')}</tbody></table></details>` : '';
       hitung();

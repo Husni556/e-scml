@@ -1,7 +1,7 @@
 /* Service Worker E_SCML. Aturan: permintaan ke Apps Script TIDAK PERNAH di-cache. */
 importScripts('./js/version.js'); // APP_VERSION satu sumber dengan label di aplikasi
 const VER = 'escml-v' + APP_VERSION;
-const SHELL = ['./', './index.html', './css/style.css', './js/version.js', './js/config.js', './js/app.js', './js/offline.js', './js/catatan.js',
+const SHELL = ['./', './index.html', './css/style.css', './js/version.js', './js/config.js', './js/app.js', './js/offline.js', './js/catatan.js', './js/lampiran.js',
   './data/panduan.json', './manifest.json', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', e => {
