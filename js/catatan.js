@@ -45,6 +45,40 @@ function ctSegarkan(dariServer) {
 // ---------- Dikte suara (Web Speech API bawaan browser) ----------
 const ctDikteDidukung = () => !!(window.SpeechRecognition || window.webkitSpeechRecognition);
 
+/* Gabungkan potongan transkrip tanpa pengulangan. Chrome (terutama Android) sering mengirim potongan kumulatif,
+   hasil yang sama dua kali, atau memulai ulang sesi dengan kalimat yang sama. */
+function ctRapikan(teks) {
+  const w = String(teks || '').split(/\s+/).filter(Boolean);
+  const k = x => x.toLowerCase().replace(/[.,!?;:]+$/g, '');
+  let ubah = true;
+  while (ubah) {
+    ubah = false;
+    for (let n = 1; n <= Math.floor(w.length / 2) && !ubah; n++) {
+      for (let i = 0; i + 2 * n <= w.length; i++) {
+        let sama = true;
+        for (let j = 0; j < n; j++) if (k(w[i + j]) !== k(w[i + n + j])) { sama = false; break; }
+        if (sama) { w.splice(i + n, n); ubah = true; break; }
+      }
+    }
+  }
+  return w.join(' ');
+}
+function ctGabungSeg(daftar) {
+  let hasil = '';
+  daftar.forEach(x => {
+    const t = String(x || '').trim(); if (!t) return;
+    if (!hasil) { hasil = t; return; }
+    const a = hasil.toLowerCase(), b = t.toLowerCase();
+    if (a.indexOf(b) >= 0) return;               // sudah tercakup
+    if (b.indexOf(a) >= 0) { hasil = t; return; } // potongan baru memuat yang lama
+    const A = hasil.split(/\s+/), B = t.split(/\s+/);
+    let m = Math.min(A.length, B.length);          // tumpang tindih akhir lama = awal baru
+    for (; m > 0; m--) if (A.slice(-m).join(' ').toLowerCase() === B.slice(0, m).join(' ').toLowerCase()) break;
+    hasil = hasil + ' ' + B.slice(m).join(' ');
+  });
+  return ctRapikan(hasil);
+}
+
 /* Dikte menyala terus sampai dihentikan. Browser (terutama Chrome Android) mengakhiri sesi sendiri saat hening;
    sesi dinyalakan ulang otomatis dan teks sebelumnya dipertahankan. Mengembalikan { stop() } atau null. */
 function ctMulaiDikte(onUpdate, onStop) {
@@ -52,22 +86,15 @@ function ctMulaiDikte(onUpdate, onStop) {
   if (!SR) { onStop('Dikte suara tidak didukung browser ini. Gunakan Chrome, atau tombol mikrofon di keyboard HP.'); return null; }
   const PESAN = { 'not-allowed': 'Izin mikrofon ditolak. Aktifkan izin mikrofon untuk situs ini.', 'service-not-allowed': 'Layanan dikte tidak diizinkan di browser ini.', 'network': 'Dikte butuh koneksi internet. Tanpa sinyal, ketik atau pakai mikrofon keyboard HP.', 'audio-capture': 'Mikrofon tidak terbaca.' };
   let rec = null, ingin = true, akum = '', kini = '', adaHasil = false, kosong = 0, timer = null;
-  const gabung = () => [akum, kini].filter(Boolean).join(' ');
+  const gabung = () => ctGabungSeg([akum, kini]);
   const buat = () => {
     rec = new SR();
     rec.lang = 'id-ID'; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 1;
     rec.onresult = e => {
       // Chrome Android mengirim hasil kumulatif (tiap potongan memuat potongan sebelumnya): gabungkan tanpa dobel
       const segs = [];
-      for (let i = 0; i < e.results.length; i++) {
-        const t = String(e.results[i][0].transcript || '').trim(); if (!t) continue;
-        const prev = segs.length ? segs[segs.length - 1] : '';
-        const tl = t.toLowerCase(), pl = prev.toLowerCase();
-        if (prev && tl.indexOf(pl) === 0) segs[segs.length - 1] = t;
-        else if (prev && pl.indexOf(tl) === 0) { /* potongan awal sudah tercakup */ }
-        else segs.push(t);
-      }
-      kini = segs.join(' '); adaHasil = true; kosong = 0;
+      for (let i = 0; i < e.results.length; i++) { const t = String(e.results[i][0].transcript || '').trim(); if (t) segs.push(t); }
+      kini = ctGabungSeg(segs); adaHasil = true; kosong = 0;
       onUpdate(gabung());
     };
     rec.onerror = e => {
@@ -90,6 +117,38 @@ function ctMulaiDikte(onUpdate, onStop) {
   };
   try { buat(); rec.start(); } catch (e) { onStop('Dikte tidak bisa dimulai: ' + e.message); return null; }
   return { stop() { ingin = false; clearTimeout(timer); try { rec && rec.stop(); } catch (e) { /* abaikan */ } } };
+}
+
+
+// ---------- Dikte di textarea form metode (kolom Catatan dan sejenisnya) ----------
+let DK_AKTIF = null; // { rec, btn }
+function dikteHentikan() {
+  if (!DK_AKTIF) return;
+  try { DK_AKTIF.rec && DK_AKTIF.rec.stop(); } catch (e) { /* abaikan */ }
+  DK_AKTIF.btn.classList.remove('on'); DK_AKTIF.btn.querySelector('span').textContent = 'Dikte suara';
+  DK_AKTIF = null;
+}
+/** Beri tombol Dikte suara pada setiap textarea di #modal-form (kecuali kolom catatan lapangan yang sudah punya tombol sendiri). */
+function dikteLekatkan() {
+  const form = document.getElementById('modal-form'); if (!form) return;
+  form.querySelectorAll('textarea').forEach(ta => {
+    if (ta.id === 'ct-teks' || ta.dataset.dikte) return;
+    ta.dataset.dikte = '1';
+    const wrap = document.createElement('div'); wrap.className = 'dk-aksi';
+    wrap.innerHTML = '<button type="button" class="btn ghost sm dk-btn"' + (ctDikteDidukung() ? '' : ' disabled') + '><span>Dikte suara</span></button><span class="small muted dk-status" aria-live="polite"></span>';
+    ta.insertAdjacentElement('afterend', wrap);
+    const btn = wrap.querySelector('.dk-btn'), st = wrap.querySelector('.dk-status');
+    btn.addEventListener('click', () => {
+      if (DK_AKTIF && DK_AKTIF.btn === btn) { dikteHentikan(); st.textContent = 'Dikte dihentikan.'; return; }
+      dikteHentikan();
+      let base = ta.value; if (base && !/\s$/.test(base)) base += ' ';
+      btn.classList.add('on'); btn.querySelector('span').textContent = 'Berhenti'; st.textContent = 'Mendengarkan… bicara dalam Bahasa Indonesia.';
+      const rec = ctMulaiDikte(txt => { ta.value = (base + txt).slice(0, ta.maxLength > 0 ? ta.maxLength : 3000); ta.dispatchEvent(new Event('input', { bubbles: true })); },
+        pesan => { if (DK_AKTIF && DK_AKTIF.btn === btn) dikteHentikan(); st.textContent = pesan; });
+      if (!rec) { btn.classList.remove('on'); btn.querySelector('span').textContent = 'Dikte suara'; return; }
+      DK_AKTIF = { rec, btn };
+    });
+  });
 }
 
 // ---------- Jendela catatan ----------
