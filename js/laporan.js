@@ -10,15 +10,23 @@ const LAP_FIELDS = [
   ['pekerja', 'Jumlah pekerja (rincian perusahaan, mitra kerja)', 'text', 'mis. 28.213 (3.330 + 1.783 + 23.100)'],
   ['kota', 'Kota penandatanganan', 'text', ''],
   ['tgl', 'Tanggal laporan', 'text', 'mis. 10 Juli 2026'],
+  ['dasar', 'Bab 1: dasar penilaian (teks bawaan, boleh diubah)', 'area', ''],
   ['latar', 'Latar belakang tambahan (alasan penilaian, mis. siklus 3 tahunan, pergantian direksi)', 'area', ''],
   ['tim', 'Tim penilai dan SME (satu orang per baris: nama, peran, no. registrasi KaIT)', 'area', ''],
   ['kegiatan', 'Kegiatan perusahaan (ringkas)', 'area', ''],
+  ['metode', 'Bab 2.3: penjelasan metode (teks bawaan, boleh diubah)', 'area', ''],
+  ['penutup', 'Bab 5: kalimat penutup (teks bawaan, boleh diubah)', 'area', ''],
   ['kesA', 'Kesimpulan indikator A (kosongkan = otomatis)', 'area', ''],
   ['kesB', 'Kesimpulan indikator B (kosongkan = otomatis)', 'area', ''],
   ['kesC', 'Kesimpulan indikator C (kosongkan = otomatis)', 'area', ''],
   ['kesD', 'Kesimpulan indikator D (kosongkan = otomatis)', 'area', '']
 ];
 
+const LAP_DEF = {
+  dasar: 'Penilaian ini dilaksanakan sesuai Keputusan Direktur Jenderal Mineral dan Batubara Nomor 10.K/MB.01/DJB.T/2023 tentang Petunjuk Teknis Penilaian Kinerja Keselamatan Pertambangan (sebelumnya Kepdirjen 185.K/30/DJB/2019) untuk mengukur tingkat kematangan budaya keselamatan pertambangan pada empat indikator: Partisipasi Pekerja Tambang, Tanggung Jawab Pimpinan Unit Kerja, Analisa dan Statistik Kecelakaan Kerja, serta Upaya Pengendalian yang Dilakukan.',
+  metode: 'Penilaian memakai tujuh metode pengumpulan data: tinjauan dokumen, kuesioner, wawancara, FGD, observasi, analisis, dan pengujian. Untuk setiap item pengukuran, nilai yang dipakai adalah nilai terendah di antara metode yang tersedia. Nilai kuesioner adalah rata-rata responden (satu nomor badge satu suara). Nilai FGD adalah nilai grup terendah. Skor sub-parameter = jumlah nilai item / (jumlah item × 5) × bobot sub-parameter; skor indikator adalah jumlah sub-parameter, dan skor total adalah jumlah empat indikator.',
+  penutup: 'Demikian laporan penilaian ini dibuat untuk dipakai sebagai bahan Rapat Tinjauan Manajemen SMKP dan penyusunan program tahun berikutnya.'
+};
 const lapKey = (pid) => 'escml_lap_' + pid;
 function lapBaca(pid) { try { return JSON.parse(localStorage.getItem(lapKey(pid)) || '{}'); } catch (e) { return {}; } }
 function lapTulis(pid, o) { try { localStorage.setItem(lapKey(pid), JSON.stringify(o)); } catch (e) { /* abaikan */ } }
@@ -33,7 +41,7 @@ function renderLaporan() {
     <p class="muted small" id="lp-info"></p></div>`;
   const gambar = () => {
     const pid = $('#lp-per').value, v = lapBaca(pid), cfg = S.boot.config || {};
-    const awal = { site: cfg.site_name || '', kota: '', tgl: '' };
+    const awal = { site: cfg.site_name || '', kota: '', tgl: '', dasar: LAP_DEF.dasar, metode: LAP_DEF.metode, penutup: LAP_DEF.penutup };
     $('#lp-form').innerHTML = LAP_FIELDS.map(([k, l, t, ph]) => {
       const val = v[k] !== undefined ? v[k] : (awal[k] || '');
       return t === 'area' ? `<label style="grid-column:1/-1"><span>${esc(l)}</span><textarea data-k="${k}" rows="3">${esc(val)}</textarea></label>`
@@ -60,11 +68,19 @@ async function lapBuat() {
 
 function lapTampil(html, per) {
   const ov = document.createElement('div'); ov.className = 'lp-ov'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', 'Pratinjau laporan');
-  ov.innerHTML = `<div class="lp-ov-box" style="height:100%"><div class="lp-ov-bar"><strong>Pratinjau laporan · ${esc(per.nama || '')}</strong>
-    <button type="button" class="btn sm" id="lap-cetak">Cetak / simpan PDF</button><button type="button" class="btn ghost sm" id="lap-tutup">Tutup</button></div>
+  ov.innerHTML = `<div class="lp-ov-box" style="height:100%"><div class="lp-ov-bar"><strong>Pratinjau laporan · ${esc(per.nama || '')} <span class="muted small">(teks bisa diketik langsung)</span></strong>
+    <button type="button" class="btn sm" id="lap-cetak">Cetak / simpan PDF</button><button type="button" class="btn ghost sm" id="lap-word">Unduh draf Word</button><button type="button" class="btn ghost sm" id="lap-tutup">Tutup</button></div>
     <iframe id="lap-fr" title="Pratinjau laporan" style="flex:1;border:0;width:100%;background:#fff"></iframe></div>`;
   document.body.appendChild(ov);
   const fr = ov.querySelector('#lap-fr'); fr.srcdoc = html;
+  // Pratinjau bisa diketik langsung (koreksi menit terakhir); perubahan ikut tercetak/terunduh, tidak tersimpan ke data.
+  fr.onload = () => { try { fr.contentDocument.body.contentEditable = 'true'; fr.contentDocument.body.style.outline = 'none'; } catch (e) { /* abaikan */ } };
+  ov.querySelector('#lap-word').onclick = () => {
+    const d = fr.contentDocument.documentElement.cloneNode(true); d.querySelector('body').removeAttribute('contenteditable'); d.querySelector('body').removeAttribute('style');
+    const doc = '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">' + d.innerHTML.replace('<head>', '<head><xml><w:WordDocument><w:View>Print</w:View></w:WordDocument></xml>') + '</html>';
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff', doc], { type: 'application/msword' }));
+    a.download = 'Laporan-' + String(per.nama || 'penilaian').replace(/[^\w.-]+/g, '_') + '.doc'; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  };
   ov.querySelector('#lap-tutup').onclick = () => ov.remove();
   ov.querySelector('#lap-cetak').onclick = () => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (e) { toast('Cetak gagal: ' + e.message, 'error'); } };
 }
@@ -112,7 +128,7 @@ function lapHtml(h, d, per, v) {
 
   // ---- bab 1
   b += `<h2>1. Latar Belakang</h2>
-  <p>Penilaian ini dilaksanakan sesuai Keputusan Direktur Jenderal Mineral dan Batubara Nomor 10.K/MB.01/DJB.T/2023 tentang Petunjuk Teknis Penilaian Kinerja Keselamatan Pertambangan (sebelumnya Kepdirjen 185.K/30/DJB/2019) untuk mengukur tingkat kematangan budaya keselamatan pertambangan pada empat indikator: Partisipasi Pekerja Tambang, Tanggung Jawab Pimpinan Unit Kerja, Analisa dan Statistik Kecelakaan Kerja, serta Upaya Pengendalian yang Dilakukan.</p>
+  <p>${lnl(v.dasar !== undefined ? v.dasar : LAP_DEF.dasar)}</p>
   <p>Periode penilaian: ${esc(periodeTeks)}.</p>${v.latar ? `<p>${lnl(v.latar)}</p>` : ''}`;
 
   // ---- bab 2
@@ -121,7 +137,7 @@ function lapHtml(h, d, per, v) {
     <tr><th>Site</th><td>${esc(v.site || cfg.site_name || '')}</td></tr><tr><th>Perizinan dan komoditas</th><td>${esc(v.komoditas || '')}</td></tr>
     <tr><th>Jumlah pekerja</th><td>${esc(v.pekerja || '')}</td></tr></tbody></table>`;
   if (v.kegiatan) b += `<h3>2.2 Kegiatan perusahaan</h3><p>${lnl(v.kegiatan)}</p>`;
-  b += `<h3>2.3 Metode penilaian</h3><p>Penilaian memakai tujuh metode pengumpulan data: ${urut.map(k => METODE[k]).join(', ')}. Untuk setiap item pengukuran, nilai yang dipakai adalah <strong>nilai terendah</strong> di antara metode yang tersedia. Nilai kuesioner adalah rata-rata responden (satu nomor badge satu suara). Nilai FGD adalah nilai grup terendah. Skor sub-parameter = jumlah nilai item / (jumlah item × 5) × bobot sub-parameter; skor indikator adalah jumlah sub-parameter, dan skor total adalah jumlah empat indikator.</p>`;
+  b += `<h3>2.3 Metode penilaian</h3><p>${lnl(v.metode !== undefined ? v.metode : LAP_DEF.metode)}</p>`;
   b += v.tim ? `<p><strong>Tim penilai dan SME:</strong></p><table><thead><tr><th style="width:6%">No</th><th>Nama, peran, no. registrasi KaIT</th></tr></thead><tbody>${v.tim.split('\n').filter(x => x.trim()).map((x, i) => `<tr><td>${i + 1}</td><td>${esc(x)}</td></tr>`).join('')}</tbody></table>` : '';
   b += `<h3>2.4 Indikator penilaian</h3><table><thead><tr><th>Indikator</th><th class="n">Bobot</th></tr></thead><tbody>${h.indikator.map(i => `<tr><td>${esc(i.kode)}. ${esc(i.nama)}</td><td class="n">${lf(i.bobot)}</td></tr>`).join('')}</tbody></table>`;
 
@@ -154,7 +170,7 @@ function lapHtml(h, d, per, v) {
 
   // ---- penutup
   const t = (n, judul) => `<div><div>${judul}</div><div class="sp"></div><div><strong><u>${esc(cfg['ttd' + n + '_nama'] || '................................')}</u></strong></div><div>${esc(cfg['ttd' + n + '_jabatan'] || '')}</div></div>`;
-  b += `<h2 class="pb">5. Penutup</h2><p>Demikian laporan penilaian ini dibuat untuk dipakai sebagai bahan Rapat Tinjauan Manajemen SMKP dan penyusunan program tahun berikutnya.</p>
+  b += `<h2 class="pb">5. Penutup</h2><p>${lnl(v.penutup !== undefined ? v.penutup : LAP_DEF.penutup)}</p>
     <p style="text-align:right">${esc(v.kota || '..........')}, ${esc(v.tgl || '..........')}</p>
     <div class="ttd">${t(1, 'Dibuat oleh,<br>Lead Assessor')}${t(2, 'Diketahui oleh,')}${t(3, 'Disetujui oleh,')}</div>
     <div class="foot">${esc(hc.kalimat)}</div>`;
