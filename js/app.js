@@ -278,7 +278,7 @@ function logout(silent) {
   if (!silent) toast('Anda sudah keluar.');
 }
 
-const APP_VER = typeof APP_VERSION === 'string' ? APP_VERSION : '1.6.0';
+const APP_VER = typeof APP_VERSION === 'string' ? APP_VERSION : '1.6.1';
 const HC_DEFAULT = { pembuat: 'Husni Syahuri', tahun: '2026', kontak: 'husni.mpenk@gmail.com' };
 
 function hakCipta() {
@@ -1150,7 +1150,7 @@ function renderSampel() {
     document.querySelectorAll('#sp-body tr').forEach((tr, i) => {
       const nh = tr.querySelector('.sp-nh'); if (!nh) return;
       nh.textContent = fn(target[i] || 0);
-      const v = real ? Number(real[rows[i].nama] || 0) : null, c = tr.querySelector('.sp-real'), pc = tr.querySelector('.sp-pct');
+      const v = real ? Number(real[rows[i].nama] || 0) + (rows[i].nama === LEVEL_SAMPEL[4] ? Number(real['Non Pengawas'] || 0) : 0) : null, c = tr.querySelector('.sp-real'), pc = tr.querySelector('.sp-pct');
       c.textContent = v === null ? '' : fn(v);
       pc.textContent = v === null || !target[i] ? '' : Math.round(v / target[i] * 1000) / 10 + '% ' + (v >= target[i] ? '✓' : '');
     });
