@@ -278,7 +278,7 @@ function logout(silent) {
   if (!silent) toast('Anda sudah keluar.');
 }
 
-const APP_VER = typeof APP_VERSION === 'string' ? APP_VERSION : '1.6.1';
+const APP_VER = typeof APP_VERSION === 'string' ? APP_VERSION : '1.7.0';
 const HC_DEFAULT = { pembuat: 'Husni Syahuri', tahun: '2026', kontak: 'husni.mpenk@gmail.com' };
 
 function hakCipta() {
@@ -764,6 +764,7 @@ function openForm(sheet, row, pre) {
   form.onsubmit = (e) => { e.preventDefault(); submitForm(sheet, isEdit); };
   const first = form.querySelector('input,select,textarea');
   if (first && !first.readOnly) first.focus();
+  kelFilterPasang(sheet);
   // Rubrik dan acuan pertanyaan tampil begitu item dipilih
   const itemEl = document.getElementById('fld-kode_item');
   if (itemEl && SHEET_METODE[sheet]) {
@@ -871,6 +872,51 @@ function itemUntukSheet(sheet, nilaiSaatIni) {
   const m = SHEET_METODE[sheet];
   if (!m) return S.boot.item;
   return S.boot.item.filter(i => !itemMetode(i).length || itemMetode(i).includes(m) || String(i.kode) === String(nilaiSaatIni));
+}
+
+
+// ---------- Filter item menurut kelompok responden (Wawancara, FGD) ----------
+// Satu item boleh ditujukan ke beberapa kelompok. Item yang kelompoknya tidak jelas tampil di semua kelompok.
+function kelompokItem(metode, kode) {
+  const P = S.panduan && S.panduan.metode && S.panduan.metode[metode]; const d = P && P[kode];
+  if (!d) return null;
+  let hasil = [];
+  if (metode === 'FGD') hasil = (d.kelompok || []).map(x => String(x).trim()).filter(x => KELOMPOK.includes(x));
+  else if (metode === 'WWC') {
+    const t = String(d.sample || '').toLowerCase();
+    if (/top management|\bktt\b|\bpjo\b/.test(t)) hasil.push('Top');
+    if (/middle|section head|superintendent|koordinator/.test(t)) hasil.push('Middle');
+    // Employee di lembar wawancara = Pengawas + Non Pengawas
+    if (/non pengawas|employee/.test(t)) hasil.push('Pengawas', 'Non Pengawas');
+    else if (/pengawas/.test(t)) hasil.push('Pengawas');
+  }
+  return hasil.length ? hasil : null;
+}
+
+function kelFilterPasang(sheet) {
+  const metode = SHEET_METODE[sheet];
+  if (metode !== 'WWC' && metode !== 'FGD') return;
+  const itemEl = document.getElementById('fld-kode_item'); if (!itemEl) return;
+  const label = itemEl.closest('label') || itemEl.parentElement;
+  const box = document.createElement('label'); box.className = 'kel-filter';
+  box.innerHTML = '<span>Kelompok responden (mempersempit pilihan item)</span><select id="kel-filter"><option value="">Semua kelompok</option>' +
+    KELOMPOK.map(k => `<option value="${esc(k)}">${esc(k)}</option>`).join('') + '</select><small class="muted fld-h" id="kel-info"></small>';
+  label.parentElement.insertBefore(box, label);
+  const sel = box.querySelector('select'), info = box.querySelector('#kel-info');
+  const semua = Array.from(itemEl.options).map(o => ({ v: o.value, t: o.textContent }));
+  const terapkan = () => {
+    const k = sel.value, cur = itemEl.value;
+    const ok = semua.filter(o => {
+      if (!o.v || !k || o.v === cur) return true;
+      const g = kelompokItem(metode, o.v); return !g || g.includes(k);
+    });
+    itemEl.innerHTML = ok.map(o => `<option value="${esc(o.v)}"${o.v === cur ? ' selected' : ''}>${esc(o.t)}</option>`).join('');
+    info.textContent = k ? `${ok.filter(o => o.v).length} item untuk ${k}.` : '';
+    const kg = document.getElementById('fld-kelompok'); if (kg && k && metode === 'FGD' && !kg.value) kg.value = k;
+    if (itemEl.value !== cur) itemEl.dispatchEvent(new Event('change'));
+  };
+  sel.addEventListener('change', () => { S.kelFilter = sel.value; terapkan(); });
+  loadPanduan().then(() => { if (S.kelFilter && !S.editRow) { sel.value = S.kelFilter; terapkan(); } });
 }
 
 function loadPanduan() {

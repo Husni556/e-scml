@@ -369,3 +369,6 @@ td .lp-chip { margin: 2px 2px 2px 0; }
 /* v1.6.0 dikte di form metode */
 .dk-aksi { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
 .dk-btn.on { background: var(--danger); color: #fff; border-color: var(--danger); }
+
+/* v1.7.0 filter kelompok responden */
+.kel-filter { display: block; margin-bottom: 4px; }

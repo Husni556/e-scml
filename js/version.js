@@ -1,2 +1,2 @@
 /* Satu-satunya tempat nomor versi. Dipakai app.js (label versi) dan sw.js (nama cache). Ubah di sini saja saat rilis. */
-const APP_VERSION = '1.6.1';
+const APP_VERSION = '1.7.0';
