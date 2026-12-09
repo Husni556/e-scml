@@ -372,3 +372,8 @@ td .lp-chip { margin: 2px 2px 2px 0; }
 
 /* v1.7.0 filter kelompok responden */
 .kel-filter { display: block; margin-bottom: 4px; }
+
+/* v1.8.0 usulan target metode lain */
+.us-grid { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+.us-ref li { margin-bottom: 6px; }
+#us-hasil .table-wrap { margin-top: 12px; }

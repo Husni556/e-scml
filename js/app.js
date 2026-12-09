@@ -278,7 +278,7 @@ function logout(silent) {
   if (!silent) toast('Anda sudah keluar.');
 }
 
-const APP_VER = typeof APP_VERSION === 'string' ? APP_VERSION : '1.7.0';
+const APP_VER = typeof APP_VERSION === 'string' ? APP_VERSION : '1.8.0';
 const HC_DEFAULT = { pembuat: 'Husni Syahuri', tahun: '2026', kontak: 'husni.mpenk@gmail.com' };
 
 function hakCipta() {
@@ -1167,8 +1167,27 @@ function renderSampel() {
       <p class="muted small" id="sp-info"></p>
       <p class="muted small">Kepdirjen memberi contoh strata: ${esc(STRATA_CONTOH)}.</p>
     </div>
+
+    <div class="card" id="us-card"><div class="card-head"><div><h3>Usulan target metode lain</h3>
+      <p class="muted small"><strong>Bukan ketentuan Kepdirjen.</strong> Kepdirjen tidak menetapkan angka untuk metode selain kuesioner. Angka di bawah adalah usulan praktik dari riset kualitatif dan sampling audit, agar tim penilai punya gambaran yang konsisten antar periode. Tim penilai tetap boleh menyesuaikan.</p></div></div>
+      <div class="form-grid us-grid">
+        ${KEL_USUL.map(k => `<label><span>Populasi ${esc(k)}</span><input class="us-in" data-k="pop.${esc(k)}" type="number" min="0" step="1" inputmode="numeric"></label>`).join('')}
+        <label><span>Jumlah area / lokasi kerja</span><input class="us-in" data-k="area" type="number" min="0" step="1" inputmode="numeric"></label>
+        <label><span>Jumlah kontraktor</span><input class="us-in" data-k="kontraktor" type="number" min="0" step="1" inputmode="numeric"></label>
+        <label><span>Rekaman per jenis dokumen (2 tahun)</span><input class="us-in" data-k="rekaman" type="number" min="0" step="1" inputmode="numeric" placeholder="mis. 24 laporan bulanan"></label>
+      </div>
+      <div class="toolbar"><button type="button" class="btn ghost" id="us-ambil">Ambil populasi dari rincian level di atas</button></div>
+      <div id="us-hasil" aria-live="polite"></div>
+      <details class="pg-item"><summary>Dasar angka dan catatan</summary><ul class="small us-ref">
+        <li><strong>Wawancara:</strong> Guest, Bunce &amp; Johnson (2006), <em>Field Methods</em> 18(1): sekitar 70% tema muncul pada 6 wawancara pertama dan 92% pada 12, untuk kelompok yang sejenis.</li>
+        <li><strong>FGD:</strong> Guest, Namey &amp; McKenna (2016/2017), <em>Field Methods</em> 29(1): 2–3 grup menangkap sekitar 80% tema, 3–6 grup sekitar 90%. Isi 6–10 orang per grup adalah praktik umum FGD (Krueger &amp; Casey). Satu grup sebaiknya satu kelompok jabatan.</li>
+        <li><strong>Observasi:</strong> akar kuadrat jumlah lokasi, dipinjam dari sampling sertifikasi multi-lokasi (panduan IAF), ditambah area berisiko tinggi yang dipilih atas pertimbangan (sampling berbasis risiko, ISO 19011).</li>
+        <li><strong>Tinjauan dokumen:</strong> analogi sampling audit (akar kuadrat, minimal 3) atas rekaman 2 tahun terakhir, sejalan dengan kewajiban audit internal SMKP 2 tahun. Dasar paling lemah; anggap panduan kasar.</li>
+        <li><strong>Penting:</strong> nilai FGD diambil dari grup terendah, jadi jumlah grup sebaiknya tetap dari periode ke periode. Bila satu kelompok tersebar di unit atau kontraktor yang sangat berbeda, tambahkan orang dari unit yang belum terwakili.</li>
+      </ul></details>
+    </div>
     <div class="card"><div class="card-head"><div><h3>Ketentuan sampel per metode</h3>
-      <p class="muted small">Isi ringkas Kepdirjen. Hanya Kuesioner yang punya rumus jumlah. Metode lain tidak menetapkan angka, jadi aplikasi tidak menampilkan angka untuknya.</p></div></div>
+      <p class="muted small">Isi ringkas Kepdirjen. Hanya Kuesioner yang punya rumus jumlah. Metode lain tidak menetapkan angka; lihat kartu Usulan target metode lain untuk gambaran praktik.</p></div></div>
       <table class="rb-table"><thead><tr><th>Metode</th><th>Ketentuan menurut Kepdirjen</th><th>Target</th></tr></thead>
       <tbody>${KETENTUAN_SAMPEL.map(x => `<tr><td><strong>${esc(x.m)}</strong></td><td>${esc(x.a)}</td><td>${esc(x.k)}</td></tr>`).join('')}</tbody></table></div>`;
   $('#sp-mode').value = simpan.mode || 'level';
@@ -1228,6 +1247,63 @@ function renderSampel() {
     } catch (e) { toast(e.message, 'error'); }
   });
   hitung();
+
+  // Usulan target metode lain
+  let us = {}; try { us = JSON.parse(localStorage.getItem('escml_sampel_lain') || '{}') || {}; } catch (e) { us = {}; }
+  const usGet = (k) => k.indexOf('pop.') === 0 ? ((us.pop || {})[k.slice(4)]) : us[k];
+  document.querySelectorAll('.us-in').forEach(i => { const v = usGet(i.dataset.k); if (v !== undefined && v !== '') i.value = v; });
+  const usHitung = () => {
+    us = { pop: {} };
+    document.querySelectorAll('.us-in').forEach(i => { const k = i.dataset.k; if (k.indexOf('pop.') === 0) us.pop[k.slice(4)] = i.value; else us[k] = i.value; });
+    try { localStorage.setItem('escml_sampel_lain', JSON.stringify(us)); } catch (x) { /* abaikan */ }
+    const r = usulanSampel(us), d = (v) => v ? fn(v) : '–';
+    const wTxt = (w, N) => !N ? '–' : w.semua ? `${fn(N)} (semua)` : `${fn(w.min)}–${fn(w.cukup)}`;
+    const fTxt = (f, N) => !N ? '–' : (f.gMin === f.gMax ? fn(f.gMin) : `${fn(f.gMin)}–${fn(f.gMax)}`) + ' grup × ' + f.peserta + ' orang';
+    $('#us-hasil').innerHTML = `<div class="table-wrap"><table class="rb-table"><thead><tr><th>Kelompok</th><th class="num">Populasi</th><th>Wawancara (orang)</th><th>FGD</th></tr></thead><tbody>
+      ${KEL_USUL.map(k => { const x = r.kel[k]; return `<tr><td>${esc(k)}</td><td class="num">${d(x.N)}</td><td>${wTxt(x.wawancara, x.N)}</td><td>${fTxt(x.fgd, x.N)}</td></tr>`; }).join('')}
+      </tbody></table></div>
+      <div class="table-wrap"><table class="rb-table"><thead><tr><th>Metode</th><th>Usulan</th></tr></thead><tbody>
+      <tr><td>Wawancara</td><td>Per kelompok sasaran item: minimal 6, memadai 12 orang; bila kurang dari 6, semua. Pakai filter kelompok di form Wawancara.</td></tr>
+      <tr><td>Observasi</td><td>${r.observasi.area ? fn(r.observasi.area) + ' area' : 'Isi jumlah area'} + semua area berisiko tinggi${r.observasi.kontraktor ? '; ' + fn(r.observasi.kontraktor) + ' kontraktor' : ''}; minimal 2 shift (siang dan malam).</td></tr>
+      <tr><td>Tinjauan Dokumen</td><td>${r.dokumen.per_jenis ? fn(r.dokumen.per_jenis) + ' rekaman per jenis dokumen' : 'Isi jumlah rekaman per jenis'}, dari 2 tahun terakhir; ditambah hasil audit internal SMKP 2 tahun (wajib).</td></tr>
+      <tr><td>Pengujian</td><td>Tertulis: ${r.pengujian.tertulis ? fn(r.pengujian.tertulis) + ' orang (Slovin 5% dari total populasi di atas)' : 'Slovin 5% dari total populasi'}. Lisan: seperti wawancara.</td></tr>
+      <tr><td>Analisis</td><td>Tanpa sampel sendiri; memakai data metode lain.</td></tr></tbody></table></div>`;
+  };
+  document.querySelectorAll('.us-in').forEach(i => i.addEventListener('input', usHitung));
+  $('#us-ambil').addEventListener('click', () => {
+    const rows = baris(), get = (nm) => { const x = rows.find(r => r.nama === nm); return x ? x.N : 0; };
+    if (!rows.some(r => r.N > 0)) { toast('Isi dulu populasi di rincian per level jabatan.', 'error'); return; }
+    const isi = { Top: get(LEVEL_SAMPEL[0]), Middle: get(LEVEL_SAMPEL[1]), Pengawas: get(LEVEL_SAMPEL[2]), 'Non Pengawas': get(LEVEL_SAMPEL[3]) + get(LEVEL_SAMPEL[4]) };
+    document.querySelectorAll('.us-in').forEach(i => { const k = i.dataset.k; if (k.indexOf('pop.') === 0) i.value = isi[k.slice(4)] || ''; });
+    usHitung(); toast('Populasi diambil. Specialist dan Field Crew digabung ke Non Pengawas.');
+  });
+  usHitung();
+}
+
+
+// ---------- Usulan target metode selain kuesioner (BUKAN ketentuan Kepdirjen) ----------
+// Rujukan: Guest dkk. 2006 (wawancara: ~70% tema pada 6, 92% pada 12); Guest, Namey & McKenna 2016 (FGD: 2-3 grup ~80% tema,
+// 3-6 grup ~90%); praktik FGD 6-10 peserta/grup; sampling multi-lokasi IAF (akar kuadrat); sampling berbasis risiko ISO 19011.
+const KEL_USUL = ['Top', 'Middle', 'Pengawas', 'Non Pengawas'];
+function usulanSampel(p) {
+  const n0 = (v) => Math.max(0, Math.floor(Number(v) || 0));
+  const akar = (v) => { v = n0(v); return v ? Math.ceil(Math.sqrt(v)) : 0; };
+  const kel = {};
+  KEL_USUL.forEach(k => {
+    const N = n0(p.pop && p.pop[k]);
+    const w = { min: Math.min(6, N), cukup: Math.min(12, N), semua: N > 0 && N <= 6 };
+    let gMin = 0, gMax = 0;
+    if (N > 0) { const kap = Math.max(1, Math.floor(N / 6)); gMin = Math.min(3, kap); gMax = Math.max(gMin, Math.min(6, kap)); }
+    kel[k] = { N, wawancara: w, fgd: { gMin, gMax, peserta: N > 0 && N < 6 ? N + ' (semua)' : '6–10' } };
+  });
+  const Ntot = KEL_USUL.reduce((s, k) => s + kel[k].N, 0);
+  const R = n0(p.rekaman);
+  return {
+    kel, Ntot,
+    observasi: { area: akar(p.area), kontraktor: akar(p.kontraktor), shift: 2 },
+    dokumen: { per_jenis: R ? Math.min(R, Math.max(3, akar(R))) : 0, tahun: 2 },
+    pengujian: { tertulis: slovin(Ntot, 0.05) }
+  };
 }
 
 // ---------- Pengaturan ----------
