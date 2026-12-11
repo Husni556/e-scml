@@ -58,9 +58,9 @@ async function lapBuat() {
   const pid = $('#lp-per').value; if (!pid) { toast('Pilih periode dulu.', 'error'); return; }
   const btn = $('#lp-buat'); btn.disabled = true; $('#lp-info').textContent = 'Menghitung skor…';
   try {
-    const [h, d] = await Promise.all([call('skor', { periode_id: pid }), call('dashboard', { periode_id: pid })]);
+    const [h, d, prog] = await Promise.all([call('skor', { periode_id: pid }), call('dashboard', { periode_id: pid }), call('list', { sheet: 'Program' }).catch(() => [])]);
     const per = S.boot.periode.find(p => String(p.periode_id) === String(pid)) || {};
-    lapTampil(lapHtml(h, d, per, lapBaca(pid)), per);
+    lapTampil(lapHtml(h, d, per, lapBaca(pid), (prog || []).filter(r => String(r.periode_id) === String(pid))), per);
     $('#lp-info').textContent = '';
   } catch (e) { $('#lp-info').textContent = e.net ? 'Laporan butuh sinyal untuk menghitung skor.' : e.message; toast($('#lp-info').textContent, 'error'); }
   finally { btn.disabled = false; }
@@ -98,7 +98,8 @@ function lapKesimpulan(ind) {
   return t;
 }
 
-function lapHtml(h, d, per, v) {
+function lapHtml(h, d, per, v, prog) {
+  prog = prog || [];
   const cfg = S.boot.config || {}, org = cfg.org_name || '', logo = cfg.logo_url || '';
   const hc = hakCipta();
   const METODE = { TD: 'Tinjauan dokumen', KS: 'Kuesioner', WWC: 'Wawancara', FGD: 'FGD', OBS: 'Observasi', ANL: 'Analisis', PJ: 'Pengujian' };
@@ -162,11 +163,22 @@ function lapHtml(h, d, per, v) {
 
   // ---- lampiran
   b += `<h2 class="pb">4. Lampiran</h2><p class="kecil">Resume nilai tiap item ada pada bagian 3.1 (Catatan per item pengukuran).</p>`;
-  const lemah = [];
-  h.indikator.forEach(i => i.sub.forEach(s => { const r = s.items.filter(it => it.x == null || it.x < 4); if (r.length) lemah.push({ i: i.kode, s: s.nama, sk: s.bobot ? s.skor / s.bobot : 0, r }); }));
-  b += `<h3 class="pb">Lampiran A. Rekomendasi program untuk RKAB</h3><p class="kecil">Dasar: Kepdirjen bagian G. Program yang disahkan Komite Keselamatan Pertambangan wajib dimuat di RKAB K3 tahun berikutnya dengan target peningkatan nilai dalam 1 tahun. Baris di bawah diisi otomatis dari item dengan nilai di bawah 4 (Proaktif); kolom program, durasi, sasaran, dan target diisi oleh tim dan Komite.</p>
+  const progPer = {}; prog.forEach(p => { (progPer[String(p.kode_item)] = progPer[String(p.kode_item)] || []).push(p); });
+  const nilaiItem = {}; h.indikator.forEach(i => i.sub.forEach(s => s.items.forEach(it => { nilaiItem[String(it.kode)] = it.x; })));
+  const itx = (k) => `${esc(k)} (${nilaiItem[k] == null ? '–' : lf(nilaiItem[k], 1)})`;
+  const ket = (p) => [p.pic ? 'PIC: ' + p.pic : '', p.due_date ? 'Tenggat: ' + p.due_date : '', p.status || '', p.keterangan || ''].filter(Boolean).map(esc).join('<br>');
+  const opsi = (p) => String(p.opsi_program || '') === '(belum diisi)' ? '' : lnl(p.opsi_program || '');
+  const barisA = [];
+  h.indikator.forEach(i => i.sub.forEach(s => {
+    const kodeSub = s.items.map(it => String(it.kode)), sk = s.bobot ? s.skor / s.bobot : 0;
+    const progSub = []; kodeSub.forEach(k => (progPer[k] || []).forEach(p => progSub.push(p)));
+    const tanpa = s.items.filter(it => (it.x == null || it.x < 4) && !progPer[String(it.kode)]);
+    progSub.forEach(p => barisA.push(`<tr><td>${esc(i.kode)}</td><td>${esc(s.nama)}</td><td class="n">${lpct(sk)}</td><td>${itx(String(p.kode_item))}</td><td>${opsi(p)}</td><td>${esc(p.durasi || '')}</td><td>${lnl(p.sasaran || '')}</td><td>${p.target_nilai !== '' && p.target_nilai != null ? lf(Number(p.target_nilai), 1) : ''}</td><td class="kecil">${ket(p)}</td></tr>`));
+    if (tanpa.length) barisA.push(`<tr><td>${esc(i.kode)}</td><td>${esc(s.nama)}</td><td class="n">${lpct(sk)}</td><td>${tanpa.map(it => itx(String(it.kode))).join(', ')}</td><td></td><td></td><td></td><td></td><td></td></tr>`);
+  }));
+  b += `<h3 class="pb">Lampiran A. Rekomendasi program untuk RKAB</h3><p class="kecil">Dasar: Kepdirjen bagian G. Program yang disahkan Komite Keselamatan Pertambangan wajib dimuat di RKAB K3 tahun berikutnya dengan target peningkatan nilai dalam 1 tahun. Baris program diambil dari menu Program Peningkatan; item dengan nilai di bawah 4 (Proaktif) yang belum punya program ditampilkan dengan kolom program kosong.</p>
   <table><thead><tr><th>Indikator</th><th>Parameter</th><th class="n">Nilai capaian</th><th>Item pengukuran terkait</th><th>Opsi program peningkatan</th><th>Durasi</th><th>Sasaran</th><th>Target nilai</th><th>Ket.</th></tr></thead><tbody>` +
-    (lemah.map(x => `<tr><td>${esc(x.i)}</td><td>${esc(x.s)}</td><td class="n">${lpct(x.sk)}</td><td>${x.r.map(it => `${esc(it.kode)} (${it.x == null ? '–' : lf(it.x, 1)})`).join(', ')}</td><td></td><td></td><td></td><td></td><td></td></tr>`).join('') || '<tr><td colspan="9">Semua item bernilai 4 atau lebih.</td></tr>') + '</tbody></table>';
+    (barisA.join('') || '<tr><td colspan="9">Semua item bernilai 4 atau lebih dan belum ada program.</td></tr>') + '</tbody></table>';
 
   // ---- penutup
   const t = (n, judul) => `<div><div>${judul}</div><div class="sp"></div><div><strong><u>${esc(cfg['ttd' + n + '_nama'] || '................................')}</u></strong></div><div>${esc(cfg['ttd' + n + '_jabatan'] || '')}</div></div>`;

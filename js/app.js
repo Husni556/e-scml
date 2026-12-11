@@ -7,7 +7,7 @@
 // ---------- Konstanta (cermin aturan server; server tetap penentu) ----------
 const WRITE = {
   admin: ['*'],
-  tim_penilai: ['Periode', 'Wawancara', 'Observasi', 'FGD_Skor', 'Tinjauan_Dokumen', 'Pengujian', 'Analisis', 'Kuesioner', 'Catatan'],
+  tim_penilai: ['Periode', 'Wawancara', 'Observasi', 'FGD_Skor', 'Tinjauan_Dokumen', 'Pengujian', 'Analisis', 'Kuesioner', 'Catatan', 'Program'],
   observer: ['Observasi', 'Catatan'],
   pewawancara: ['Wawancara', 'Catatan'],
   fasilitator: ['FGD_Skor', 'Catatan'],
@@ -30,6 +30,7 @@ const NAV = [
   { id: 'dashboard', label: 'Dashboard Utama', icon: '▦' },
   { id: 'skoring', label: 'Detail Skoring & Validasi', icon: '▨', scoreOnly: true },
   { id: 'laporan', label: 'Laporan', icon: '▧', scoreOnly: true },
+  { id: 'Program', label: 'Program Peningkatan', icon: '✓', scoreOnly: true },
   { id: 'Periode', label: 'Periode', icon: '▤' },
   { id: 'Unit', label: 'Unit', icon: '▣', adminOnly: true },
   { id: 'Item_Pengukuran', label: 'Item Pengukuran', icon: '▥', adminOnly: true },
@@ -88,7 +89,20 @@ const SCHEMA = {
   Tinjauan_Dokumen: { title: 'Tinjauan Dokumen', pk: 'id', cols: [PERIODE_F, ITEM_F, { k: 'judul_dokumen', l: 'Judul dokumen', req: true }, SKOR_F, { k: 'link', l: 'Berkas / tautan', t: 'lampiran' }, CATATAN_F] },
   Pengujian: { title: 'Pengujian', pk: 'id', cols: [PERIODE_F, ITEM_F, { k: 'hasil', l: 'Hasil' }, SKOR_F, CATATAN_F] },
   Analisis: { title: 'Analisis', pk: 'id', cols: [PERIODE_F, ITEM_F, SKOR_F, CATATAN_F] },
-  Kuesioner: { title: 'Kuesioner', pk: 'id', cols: [PERIODE_F, ITEM_F, SKOR_F, CATATAN_F] }
+  Kuesioner: { title: 'Kuesioner', pk: 'id', cols: [PERIODE_F, ITEM_F, SKOR_F, CATATAN_F] },
+  Program: { title: 'Program Peningkatan', pk: 'id', cols: [
+    Object.assign({}, PERIODE_F, { hideList: true }), Object.assign({}, ITEM_F, { lk: 'Item' }),
+    { k: 'nilai_awal', l: 'Nilai item saat program dibuat', lk: 'Nilai awal', t: 'number', min: 0, max: 5, step: '0.01', h: 'Terisi otomatis bila baris dibuat dari tombol "Buat dari item di bawah Proaktif".' },
+    { k: 'opsi_program', l: 'Opsi program peningkatan', t: 'textarea', req: true, lk: 'Program' },
+    { k: 'durasi', l: 'Durasi', h: 'Mis. 6 bulan, Jan–Jun 2027.', hideList: true },
+    { k: 'sasaran', l: 'Sasaran', t: 'textarea', hideList: true },
+    { k: 'target_nilai', l: 'Target nilai (1–5)', lk: 'Target', t: 'number', min: 1, max: 5, step: '0.01' },
+    { k: 'pic', l: 'PIC' },
+    { k: 'due_date', l: 'Tenggat', t: 'date' },
+    { k: 'status', l: 'Status', t: 'select', opts: ['Rencana', 'Berjalan', 'Selesai', 'Tertunda'] },
+    { k: 'evidence', l: 'Bukti penyelesaian (foto, dokumen, tautan)', t: 'lampiran', lk: 'Bukti' },
+    { k: 'keterangan', l: 'Keterangan', t: 'textarea', hideList: true }
+  ] }
 };
 const PERIODE_SHEETS = METHODS.map(m => m.sheet);
 // Kode metode di master item untuk tiap sheet metode
@@ -278,7 +292,7 @@ function logout(silent) {
   if (!silent) toast('Anda sudah keluar.');
 }
 
-const APP_VER = typeof APP_VERSION === 'string' ? APP_VERSION : '1.8.0';
+const APP_VER = typeof APP_VERSION === 'string' ? APP_VERSION : '1.9.0';
 const HC_DEFAULT = { pembuat: 'Husni Syahuri', tahun: '2026', kontak: 'husni.mpenk@gmail.com' };
 
 function hakCipta() {
@@ -358,6 +372,7 @@ function navigate(id) {
   if (id === 'pengaturan') return renderPengaturan();
   if (id === 'Kuesioner') return renderKuesioner();
   if (id === 'sampel') return renderSampel();
+  if (id === 'Program') return renderProgram();
   if (SCHEMA[id]) return renderList(id);
 }
 
@@ -639,6 +654,63 @@ function fgdRingkas(rows) {
     }).join('') + '</tbody></table></div>';
 }
 
+
+// ---------- Program peningkatan ----------
+// Baris program per item; terhubung ke Lampiran A laporan. Tombol isi otomatis membuat baris untuk item bernilai < 4 (di bawah Proaktif).
+function programItemLemah(h) {
+  const out = [];
+  (h.indikator || []).forEach(i => (i.sub || []).forEach(s => (s.items || []).forEach(it => { if (it.x != null && it.x < 4) out.push({ kode: it.kode, x: it.x, ind: i.kode, sub: s.nama }); })));
+  return out;
+}
+function programRingkas(rows) {
+  const c = { Rencana: 0, Berjalan: 0, Selesai: 0, Tertunda: 0 };
+  const hari = new Date().toISOString().slice(0, 10); let telat = 0;
+  rows.forEach(r => { const st = r.status || 'Rencana'; c[st] = (c[st] || 0) + 1; if (r.due_date && String(r.due_date) < hari && st !== 'Selesai') telat++; });
+  return `${rows.length} program · Rencana ${c.Rencana} · Berjalan ${c.Berjalan} · Selesai ${c.Selesai} · Tertunda ${c.Tertunda}` + (telat ? ` · <strong class="telat">${telat} lewat tenggat</strong>` : '');
+}
+function renderProgram() {
+  const bisa = canWrite('Program');
+  return renderList('Program', {
+    html: `<div class="card"><div class="card-head"><div><h3>Program peningkatan</h3>
+      <p class="muted small">Dasar: Kepdirjen bagian G. Program untuk item di bawah Proaktif (nilai &lt; 4) yang disahkan Komite Keselamatan Pertambangan dimuat di RKAB K3 tahun berikutnya. Isi di sini otomatis masuk Lampiran A laporan. Pantau status dan bukti penyelesaian sepanjang tahun.</p></div></div>
+      <p class="small" id="pr-ring">–</p>
+      ${bisa ? '<div class="toolbar"><button class="btn secondary" id="pr-auto">Buat dari item di bawah Proaktif</button><span class="muted small" id="pr-info"></span></div>' : ''}</div>`,
+    bind: () => {
+      const ring = () => { const pid = ($('#f-periode') || {}).value; const rows = (S.cache.Program || []).filter(r => !pid || String(r.periode_id) === String(pid)); const el = $('#pr-ring'); if (el) el.innerHTML = rows.length ? programRingkas(rows) : 'Belum ada program di periode ini.'; };
+      setTimeout(() => { const fp = $('#f-periode'); if (fp) fp.addEventListener('change', ring); ring(); }, 0);
+      S.programRing = ring;
+      if (!bisa) return;
+      $('#pr-auto').addEventListener('click', async () => {
+        const pid = ($('#f-periode') || {}).value; if (!pid) { toast('Pilih periode dulu.', 'error'); return; }
+        const btn = $('#pr-auto'), info = $('#pr-info'); btn.disabled = true; info.textContent = 'Menghitung skor…';
+        try {
+          const h = await call('skor', { periode_id: pid });
+          const ada = new Set((S.cache.Program || []).filter(r => String(r.periode_id) === String(pid)).map(r => String(r.kode_item)));
+          const baru = programItemLemah(h).filter(x => !ada.has(String(x.kode)));
+          if (!baru.length) { info.textContent = 'Tidak ada item baru di bawah Proaktif (semua sudah punya program, atau belum ada nilai).'; return; }
+          if (!confirm(`Buat ${baru.length} baris program untuk item di bawah Proaktif? Kolom opsi program diisi "(belum diisi)" dan bisa diubah.`)) { info.textContent = ''; return; }
+          let ok = 0, gagal = 0;
+          for (let i = 0; i < baru.length; i += 50) {
+            const r = await api('saveBatch', { items: baru.slice(i, i + 50).map(x => ({ sheet: 'Program', row: { id: uid(), periode_id: pid, kode_item: x.kode, nilai_awal: Math.round(x.x * 100) / 100, opsi_program: '(belum diisi)', target_nilai: Math.min(5, Math.floor(x.x) + 1), status: 'Rencana' } })) });
+            if (!r.success) throw new Error(r.net ? 'Butuh sinyal untuk membuat baris program.' : r.message);
+            r.data.hasil.forEach(z => { if (z.ok) ok++; else gagal++; });
+          }
+          info.textContent = `${ok} baris dibuat` + (gagal ? `, ${gagal} gagal` : '') + '.';
+          toast(info.textContent); navigate('Program');
+        } catch (e) { info.textContent = e.message; toast(e.message, 'error'); }
+        finally { btn.disabled = false; }
+      });
+    }
+  });
+}
+
+// Muat ulang daftar dengan kartu atasnya (Program, Kuesioner) agar tidak hilang setelah simpan/hapus.
+function muatUlangDaftar(sheet) {
+  if (sheet === 'Program') return renderProgram();
+  if (sheet === 'Kuesioner') return renderKuesioner();
+  return renderList(sheet);
+}
+
 // ---------- Tabel daftar ----------
 async function renderList(sheet, extra) {
   const def = SCHEMA[sheet];
@@ -673,9 +745,10 @@ async function renderList(sheet, extra) {
       (!q || def.cols.some(c => String(refName(c.t, r[c.k]) ?? r[c.k] ?? '').toLowerCase().includes(q))));
     if (sheet === 'FGD_Skor') fgdRingkas(filtered);
     if (!filtered.length) { $('#tbl').innerHTML = '<p class="empty">Belum ada data.</p>'; return; }
-    const head = def.cols.map(c => `<th>${esc(c.l)}</th>`).join('') + '<th></th>';
+    const lc = def.cols.filter(c => !c.hideList);
+    const head = lc.map(c => `<th>${esc(c.lk || c.l)}</th>`).join('') + '<th></th>';
     const body = filtered.map(r => {
-      const cells = def.cols.map(c => `<td>${fmtCell(c, r[c.k])}</td>`).join('');
+      const cells = lc.map(c => `<td>${fmtCell(c, r[c.k])}</td>`).join('');
       const acts = [];
       if (r.__pend) acts.push('<span class="chip pend">menunggu kirim</span>');
       if (writable) acts.push(`<button class="btn ghost" data-act="edit" data-key="${esc(r[def.pk])}">Ubah</button>`);
@@ -698,7 +771,7 @@ async function renderList(sheet, extra) {
     const rows = await call('list', { sheet });
     lsTulis('escml_ls_' + sheet, rows);
     S.cache[sheet] = gabungAntre(sheet, rows);
-    if (S.view === sheet) draw();
+    if (S.view === sheet) { draw(); if (sheet === 'Program' && S.programRing) S.programRing(); }
   } catch (e) {
     const lokal = e.net ? lsBaca('escml_ls_' + sheet) : null;
     if (lokal) {
@@ -737,7 +810,7 @@ function fieldHtml(f, val, readonly, sheet) {
   } else if (f.t === 'textarea') {
     input = `<textarea id="${id}" name="${f.k}"${req}>${esc(v)}</textarea>`;
   } else {
-    const type = f.t === 'number' ? 'number' : f.t === 'email' ? 'email' : 'text';
+    const type = f.t === 'number' ? 'number' : f.t === 'email' ? 'email' : f.t === 'date' ? 'date' : 'text';
     const attrs = [f.min !== undefined ? `min="${f.min}"` : '', f.max !== undefined ? `max="${f.max}"` : '', f.step ? `step="${f.step}"` : ''].join(' ');
     input = `<input id="${id}" name="${f.k}" type="${type}" value="${esc(v)}" ${attrs}${req}${readonly ? ' readonly' : ''}>`;
   }
@@ -825,7 +898,7 @@ async function submitForm(sheet, isEdit) {
         if (pend && pend.sheet === sheet) antre('Catatan', { id: pend.id, periode_id: pend.periode_id, teks: pend.teks, status: 'diskor' });
         closeForm();
         toast('Tersimpan di HP. Dikirim otomatis saat sinyal kembali.', 'ok');
-        if (S.view === sheet) renderList(sheet);
+        if (S.view === sheet) muatUlangDaftar(sheet);
         return;
       }
       throw new Error(r.message || 'Terjadi kesalahan.');
@@ -836,7 +909,7 @@ async function submitForm(sheet, isEdit) {
     delete S.cache[sheet];
     if (!isEdit && def.pk === 'id') { /* data baru akan muncul setelah refresh */ }
     if (ADMIN_ONLY.includes(sheet) || sheet === 'Periode') await refreshBoot();
-    if (S.view === sheet) renderList(sheet);
+    if (S.view === sheet) muatUlangDaftar(sheet);
   } catch (e) {
     toast(e.message, 'error');
   } finally {
@@ -852,7 +925,7 @@ async function removeRow(sheet, row) {
     toast('Data dihapus.', 'ok');
     delete S.cache[sheet];
     if (ADMIN_ONLY.includes(sheet) || sheet === 'Periode') await refreshBoot();
-    renderList(sheet);
+    muatUlangDaftar(sheet);
   } catch (e) {
     toast(e.message, 'error');
   }

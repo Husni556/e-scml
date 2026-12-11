@@ -377,3 +377,6 @@ td .lp-chip { margin: 2px 2px 2px 0; }
 .us-grid { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
 .us-ref li { margin-bottom: 6px; }
 #us-hasil .table-wrap { margin-top: 12px; }
+
+/* v1.9.0 program peningkatan */
+.telat { color: var(--danger); }
