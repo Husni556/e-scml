@@ -292,7 +292,7 @@ function logout(silent) {
   if (!silent) toast('Anda sudah keluar.');
 }
 
-const APP_VER = typeof APP_VERSION === 'string' ? APP_VERSION : '1.9.0';
+const APP_VER = typeof APP_VERSION === 'string' ? APP_VERSION : '1.9.1';
 const HC_DEFAULT = { pembuat: 'Husni Syahuri', tahun: '2026', kontak: 'husni.mpenk@gmail.com' };
 
 function hakCipta() {
@@ -1047,7 +1047,7 @@ async function openPanduan(sheet) {
   const bisa = canWrite(sheet), langsung = bisa && SKOR_LANGSUNG.includes(sheet);
   form.innerHTML = `<input id="pg-cari" type="search" placeholder="Cari kode atau nama item…" aria-label="Cari item">
     ${bisa ? `<div class="toolbar"><select id="pg-per" aria-label="Periode penilaian">${periodeOptions()}</select></div>
-    <p class="muted small">${langsung ? 'Ketuk baris rubrik untuk langsung menyimpan skor item pada periode di atas. Ketuk skor yang sama untuk mengosongkannya.' : 'Ketuk baris rubrik untuk membuka isian skor yang sudah terisi.'}</p>` : ''}
+    <p class="muted small">${langsung ? 'Ketuk baris rubrik untuk langsung menyimpan skor item pada periode di atas. Ketuk skor yang sama untuk mengosongkannya.' : 'Buka item untuk melihat isian yang sudah ada (bisa diubah). Ketuk baris rubrik untuk menambah isian baru dengan skor itu.'}</p>` : ''}
     <p class="muted small">${items.length} item untuk metode ini. Ketuk item untuk melihat rubrik dan acuan.</p>
     <div id="pg-list">${items.map(i => `<details class="pg-item" data-q="${esc((i.kode + ' ' + i.item).toLowerCase())}"><summary><strong>${esc(i.kode)}</strong> ${esc(i.item)}</summary><div class="pg-isi" data-kode="${esc(i.kode)}"></div></details>`).join('')}</div>`;
   form.onsubmit = (e) => e.preventDefault();
@@ -1055,12 +1055,14 @@ async function openPanduan(sheet) {
   $('#modal-close').onclick = closeForm;
   form.querySelectorAll('details').forEach(d => d.addEventListener('toggle', () => {
     const box = d.querySelector('.pg-isi');
-    if (d.open && !box.innerHTML) { box.innerHTML = panduanHtml(metode, box.dataset.kode, { klik: bisa }); if (langsung) pgSkorSaatIni(sheet, box); }
+    if (d.open && !box.innerHTML) { box.innerHTML = panduanHtml(metode, box.dataset.kode, { klik: bisa }); if (langsung) pgSkorSaatIni(sheet, box); else if (bisa) pgIsianAda(sheet, box); }
   }));
   if (bisa) {
     $('#pg-per').value = S.periodeId || $('#pg-per').value;
-    $('#pg-per').addEventListener('change', (e) => { S.periodeId = e.target.value; form.querySelectorAll('.pg-isi').forEach(b => { if (b.innerHTML && langsung) pgSkorSaatIni(sheet, b); }); });
+    $('#pg-per').addEventListener('change', (e) => { S.periodeId = e.target.value; form.querySelectorAll('.pg-isi').forEach(b => { if (!b.innerHTML) return; if (langsung) pgSkorSaatIni(sheet, b); else pgIsianAda(sheet, b); }); });
     form.onclick = (e) => {
+      const ub = e.target.closest('[data-pg-ubah]');
+      if (ub) { const row = (S.cache[sheet] || []).find(r => String(r.id) === ub.dataset.pgUbah); if (row) { closeForm(); openForm(sheet, row); } return; }
       const tr = e.target.closest('tr[data-skor]'); if (!tr || !$('#pg-per')) return;
       const box = tr.closest('.pg-isi'); const per = $('#pg-per').value;
       if (!per) { toast('Pilih periode dulu.', 'error'); return; }
@@ -1072,6 +1074,26 @@ async function openPanduan(sheet) {
     const q = e.target.value.toLowerCase();
     form.querySelectorAll('details').forEach(d => { d.hidden = q && !d.dataset.q.includes(q); });
   });
+}
+
+
+// Isian yang sudah ada untuk item ini pada periode terpilih (metode dengan banyak isian per item: FGD, Wawancara, Observasi, dst.)
+async function pgIsianAda(sheet, box) {
+  const per = ($('#pg-per') || {}).value, kode = box.dataset.kode;
+  let el = box.querySelector('.pg-ada');
+  if (!el) { el = document.createElement('div'); el.className = 'pg-ada'; box.prepend(el); }
+  if (!per) { el.innerHTML = '<p class="muted small">Pilih periode untuk melihat isian yang sudah ada.</p>'; return; }
+  el.innerHTML = '<p class="muted small">Memuat isian…</p>';
+  if (!S.cache[sheet]) { try { S.cache[sheet] = gabungAntre(sheet, await call('list', { sheet })); } catch (e) { el.innerHTML = '<p class="muted small">Isian belum bisa dimuat (butuh sinyal).</p>'; return; } }
+  const rows = (S.cache[sheet] || []).filter(r => String(r.periode_id) === String(per) && String(r.kode_item) === String(kode));
+  const def = SCHEMA[sheet], extra = def.cols.filter(c => !['periode_id', 'kode_item', 'skor', 'catatan'].includes(c.k) && c.t !== 'lampiran');
+  if (!rows.length) { el.innerHTML = '<p class="small"><strong>Isian periode ini:</strong> <span class="muted">belum ada. Ketuk baris rubrik di bawah untuk mengisi.</span></p>'; return; }
+  const ket = (r) => extra.map(c => r[c.k] !== '' && r[c.k] != null ? `${esc(c.lk || c.l)}: ${fmtCell(c, r[c.k])}` : '').filter(Boolean).join(' · ');
+  const nilai = sheet === 'FGD_Skor' ? '' : (() => { const v = rows.map(r => Number(r.skor)).filter(x => x >= 1 && x <= 5); return v.length ? ` · rata-rata ${(v.reduce((s, x) => s + x, 0) / v.length).toFixed(2).replace('.', ',')}` : ''; })();
+  el.innerHTML = `<p class="small"><strong>Isian periode ini (${rows.length})</strong>${nilai}</p><ul class="pg-ada-list">` + rows.map(r => {
+    const bisaUbah = canWrite(sheet);   // sama dengan tombol Ubah di tabel daftar
+    return `<li><span class="pg-ada-skor">${r.skor === '' || r.skor == null ? '–' : esc(String(r.skor).replace('.', ','))}</span><span class="small">${ket(r) || '<span class="muted">tanpa keterangan</span>'}${r.catatan ? `<br><span class="muted">${esc(String(r.catatan).slice(0, 120))}${String(r.catatan).length > 120 ? '…' : ''}</span>` : ''}</span>${bisaUbah ? `<button type="button" class="btn ghost sm" data-pg-ubah="${esc(String(r.id))}">Ubah</button>` : ''}</li>`;
+  }).join('') + '</ul>';
 }
 
 // Baris milik saya untuk periode dan item ini (satu skor per item pada sheet SKOR_LANGSUNG)

@@ -380,3 +380,9 @@ td .lp-chip { margin: 2px 2px 2px 0; }
 
 /* v1.9.0 program peningkatan */
 .telat { color: var(--danger); }
+
+/* v1.9.1 isian yang sudah ada di panduan */
+.pg-ada { margin-bottom: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
+.pg-ada-list { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 6px; }
+.pg-ada-list li { display: grid; grid-template-columns: 2.2em minmax(0, 1fr) auto; gap: 10px; align-items: center; }
+.pg-ada-skor { font-weight: 700; font-size: 1.1em; text-align: center; }
