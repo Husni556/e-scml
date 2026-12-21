@@ -83,8 +83,8 @@ const SCHEMA = {
     { k: 'unit_id', l: 'Unit', t: 'unit' },
     { k: 'aktif', l: 'Aktif', t: 'bool' }
   ] },
-  Wawancara: { title: 'Wawancara', pk: 'id', cols: [PERIODE_F, ITEM_F, { k: 'responden_id', l: 'Responden', t: 'responden' }, SKOR_F, CATATAN_F] },
-  Observasi: { title: 'Observasi', pk: 'id', cols: [PERIODE_F, ITEM_F, { k: 'area', l: 'Area' }, SKOR_F, CATATAN_F, { k: 'bukti_link', l: 'Bukti (foto, dokumen, tautan)', t: 'lampiran' }] },
+  Wawancara: { title: 'Wawancara', pk: 'id', cols: [PERIODE_F, ITEM_F, { k: 'responden_id', l: 'Responden', t: 'responden', h: 'Isian untuk narasumber yang sama dirata-rata; nilai wawancara item = narasumber TERENDAH. Tanpa responden, tiap isian dihitung sebagai narasumber sendiri.' }, SKOR_F, CATATAN_F] },
+  Observasi: { title: 'Observasi', pk: 'id', cols: [PERIODE_F, ITEM_F, { k: 'area', l: 'Area', h: 'Tulis nama area dengan cara yang sama setiap kali (mis. selalu "Pit A"). Isian di area yang sama dirata-rata; nilai observasi item = area TERENDAH.' }, SKOR_F, CATATAN_F, { k: 'bukti_link', l: 'Bukti (foto, dokumen, tautan)', t: 'lampiran' }] },
   FGD_Skor: { title: 'FGD', pk: 'id', cols: [PERIODE_F, { k: 'sesi', l: 'Grup / sesi FGD', h: 'Beri nama berbeda untuk tiap grup, misal "Pengawas grup 1", "Grup 2". Tiap grup dinilai sendiri; nilai FGD item = grup TERENDAH.' }, ITEM_F, { k: 'kelompok', l: 'Kelompok', t: 'select', opts: KELOMPOK, req: true }, SKOR_F, CATATAN_F] },
   Tinjauan_Dokumen: { title: 'Tinjauan Dokumen', pk: 'id', cols: [PERIODE_F, ITEM_F, { k: 'judul_dokumen', l: 'Judul dokumen', req: true }, SKOR_F, { k: 'link', l: 'Berkas / tautan', t: 'lampiran' }, CATATAN_F] },
   Pengujian: { title: 'Pengujian', pk: 'id', cols: [PERIODE_F, ITEM_F, { k: 'hasil', l: 'Hasil' }, SKOR_F, CATATAN_F] },
@@ -294,7 +294,7 @@ function logout(silent) {
   if (!silent) toast('Anda sudah keluar.');
 }
 
-const APP_VER = typeof APP_VERSION === 'string' ? APP_VERSION : '1.10.0';
+const APP_VER = typeof APP_VERSION === 'string' ? APP_VERSION : '1.11.0';
 const HC_DEFAULT = { pembuat: 'Husni Syahuri', tahun: '2026', kontak: 'husni.mpenk@gmail.com' };
 
 function hakCipta() {
@@ -840,6 +840,7 @@ function openForm(sheet, row, pre) {
   const first = form.querySelector('input,select,textarea');
   if (first && !first.readOnly) first.focus();
   kelFilterPasang(sheet);
+  if (!isEdit && SKOR_LANGSUNG.includes(sheet)) belumDinilaiPasang(sheet);
   // Rubrik dan acuan pertanyaan tampil begitu item dipilih
   const itemEl = document.getElementById('fld-kode_item');
   if (itemEl && SHEET_METODE[sheet]) {
@@ -1048,9 +1049,9 @@ async function openPanduan(sheet) {
   $('.modal-box').classList.add('wide');
   const bisa = canWrite(sheet), langsung = bisa && SKOR_LANGSUNG.includes(sheet);
   form.innerHTML = `<input id="pg-cari" type="search" placeholder="Cari kode atau nama item…" aria-label="Cari item">
-    ${bisa ? `<div class="toolbar"><select id="pg-per" aria-label="Periode penilaian">${periodeOptions()}</select></div>
+    ${bisa ? `<div class="toolbar"><select id="pg-per" aria-label="Periode penilaian">${periodeOptions()}</select>${langsung ? '<select id="pg-saring" aria-label="Saring item"><option value="belum">Belum dinilai</option><option value="sudah">Sudah dinilai</option><option value="">Semua item</option></select>' : ''}</div>
     <p class="muted small">${langsung ? 'Ketuk baris rubrik untuk langsung menyimpan skor item pada periode di atas. Ketuk skor yang sama untuk mengosongkannya.' : 'Buka item untuk melihat isian yang sudah ada (bisa diubah). Ketuk baris rubrik untuk menambah isian baru dengan skor itu.'}</p>` : ''}
-    <p class="muted small">${items.length} item untuk metode ini. Ketuk item untuk melihat rubrik dan acuan.</p>
+    <p class="muted small" id="pg-jml">${items.length} item untuk metode ini. Ketuk item untuk melihat rubrik dan acuan.</p>
     <div id="pg-list">${items.map(i => `<details class="pg-item" data-q="${esc((i.kode + ' ' + i.item).toLowerCase())}"><summary><strong>${esc(i.kode)}</strong> ${esc(i.item)}</summary><div class="pg-isi" data-kode="${esc(i.kode)}"></div></details>`).join('')}</div>`;
   form.onsubmit = (e) => e.preventDefault();
   $('#modal').hidden = false;
@@ -1072,12 +1073,51 @@ async function openPanduan(sheet) {
       else { closeForm(); openForm(sheet, null, { periode_id: per, kode_item: box.dataset.kode, skor: tr.dataset.skor }); }
     };
   }
-  $('#pg-cari').addEventListener('input', (e) => {
-    const q = e.target.value.toLowerCase();
-    form.querySelectorAll('details').forEach(d => { d.hidden = q && !d.dataset.q.includes(q); });
-  });
+  // Saringan: pencarian + (TD/Analisis) belum/sudah dinilai. Dihitung ulang hanya saat saringan, periode, atau pencarian berubah,
+  // jadi item yang baru dinilai tidak langsung hilang dari layar.
+  const saring = async () => {
+    const q = ($('#pg-cari').value || '').toLowerCase(), mode = langsung && $('#pg-saring') ? $('#pg-saring').value : '';
+    let sudah = new Set();
+    if (mode) {
+      if (!S.cache[sheet]) { try { S.cache[sheet] = gabungAntre(sheet, await call('list', { sheet })); } catch (e) { /* tanpa sinyal: tampil semua */ } }
+      sudah = kodeDinilai(sheet, $('#pg-per').value);
+    }
+    let n = 0;
+    form.querySelectorAll('details.pg-item').forEach(d => {
+      const kode = d.querySelector('.pg-isi').dataset.kode, cocokMode = !mode || (mode === 'sudah' ? sudah.has(kode) : !sudah.has(kode));
+      d.hidden = !(cocokMode && (!q || d.dataset.q.includes(q))); if (!d.hidden) n++;
+    });
+    $('#pg-jml').textContent = mode ? `${n} item ${mode === 'sudah' ? 'sudah' : 'belum'} dinilai pada periode ini (dari ${items.length}). Ketuk item untuk melihat rubrik dan acuan.` : `${n} dari ${items.length} item untuk metode ini. Ketuk item untuk melihat rubrik dan acuan.`;
+  };
+  $('#pg-cari').addEventListener('input', saring);
+  if (langsung && $('#pg-saring')) { $('#pg-saring').addEventListener('change', saring); $('#pg-per').addEventListener('change', saring); saring(); }
 }
 
+
+
+// Tinjauan Dokumen dan Analisis: daftar item di form tambah hanya berisi item yang BELUM dinilai pada periode terpilih.
+// Item yang sudah dinilai diubah lewat tombol Ubah pada barisnya; centang di bawah daftar menampilkan semuanya lagi.
+function kodeDinilai(sheet, per) {
+  return new Set((S.cache[sheet] || []).filter(r => String(r.periode_id) === String(per) && r.skor !== '' && r.skor != null).map(r => String(r.kode_item)));
+}
+async function belumDinilaiPasang(sheet) {
+  const itemEl = document.getElementById('fld-kode_item'), perEl = document.getElementById('fld-periode_id'); if (!itemEl || !perEl) return;
+  const semua = Array.from(itemEl.options).map(o => ({ v: o.value, t: o.textContent }));
+  const box = document.createElement('label'); box.className = 'tick-kecil';
+  box.innerHTML = '<input type="checkbox" id="bd-semua"> <span>Tampilkan juga item yang sudah dinilai</span> <small class="muted" id="bd-info"></small>';
+  (itemEl.closest('label') || itemEl.parentElement).insertAdjacentElement('afterend', box);
+  if (!S.cache[sheet]) { try { S.cache[sheet] = gabungAntre(sheet, await call('list', { sheet })); } catch (e) { $('#bd-info').textContent = '(daftar isian belum bisa dimuat)'; return; } }
+  const terapkan = () => {
+    const per = perEl.value, cur = itemEl.value, sudah = per ? kodeDinilai(sheet, per) : new Set(), tampilSemua = $('#bd-semua').checked;
+    const ok = semua.filter(o => !o.v || tampilSemua || !sudah.has(o.v) || o.v === cur);
+    itemEl.innerHTML = ok.map(o => `<option value="${esc(o.v)}"${o.v === cur ? ' selected' : ''}>${esc(o.t)}${o.v && sudah.has(o.v) ? ' · sudah dinilai' : ''}</option>`).join('');
+    const belum = semua.filter(o => o.v && !sudah.has(o.v)).length;
+    $('#bd-info').textContent = per ? `(${belum} belum dinilai, ${sudah.size} sudah)` : '(pilih periode dulu)';
+    if (itemEl.value !== cur) itemEl.dispatchEvent(new Event('change'));
+  };
+  perEl.addEventListener('change', terapkan); $('#bd-semua').addEventListener('change', terapkan);
+  terapkan();
+}
 
 // Isian yang sudah ada untuk item ini pada periode terpilih (metode dengan banyak isian per item: FGD, Wawancara, Observasi, dst.)
 async function pgIsianAda(sheet, box) {
@@ -1091,7 +1131,15 @@ async function pgIsianAda(sheet, box) {
   const def = SCHEMA[sheet], extra = def.cols.filter(c => !['periode_id', 'kode_item', 'skor', 'catatan'].includes(c.k) && c.t !== 'lampiran');
   if (!rows.length) { el.innerHTML = '<p class="small"><strong>Isian periode ini:</strong> <span class="muted">belum ada. Ketuk baris rubrik di bawah untuk mengisi.</span></p>'; return; }
   const ket = (r) => extra.map(c => r[c.k] !== '' && r[c.k] != null ? `${esc(c.lk || c.l)}: ${fmtCell(c, r[c.k])}` : '').filter(Boolean).join(' · ');
-  const nilai = sheet === 'FGD_Skor' ? '' : (() => { const v = rows.map(r => Number(r.skor)).filter(x => x >= 1 && x <= 5); return v.length ? ` · rata-rata ${(v.reduce((s, x) => s + x, 0) / v.length).toFixed(2).replace('.', ',')}` : ''; })();
+  // Nilai yang dipakai untuk metode ini, sama dengan mesin skor: FGD per grup, Wawancara per narasumber, Observasi per area (rata per unit, lalu TERENDAH); metode lain rata-rata.
+  const unitKey = (r) => sheet === 'FGD_Skor' ? String(r.kelompok || '-') + '|' + String(r.sesi || '').trim().toLowerCase()
+    : sheet === 'Wawancara' ? (String(r.responden_id || '').trim().toLowerCase() || 'b:' + r.id) : sheet === 'Observasi' ? (String(r.area || '').trim().toLowerCase().replace(/\s+/g, ' ') || 'b:' + r.id) : '_';
+  const nilai = (() => {
+    const g = {}; rows.forEach(r => { const x = Number(String(r.skor).replace(',', '.')); if (x >= 1 && x <= 5) (g[unitKey(r)] = g[unitKey(r)] || []).push(x); });
+    const rr = Object.values(g).map(v => v.reduce((s, x) => s + x, 0) / v.length); if (!rr.length) return '';
+    const min = ['FGD_Skor', 'Wawancara', 'Observasi'].includes(sheet);
+    return ` · nilai dipakai ${(min ? Math.min(...rr) : rr[0]).toFixed(2).replace('.', ',')}${min ? ` (terendah dari ${rr.length} ${sheet === 'FGD_Skor' ? 'grup' : sheet === 'Wawancara' ? 'narasumber' : 'area'})` : ' (rata-rata)'}`;
+  })();
   el.innerHTML = `<p class="small"><strong>Isian periode ini (${rows.length})</strong>${nilai}</p><ul class="pg-ada-list">` + rows.map(r => {
     const bisaUbah = canWrite(sheet);   // sama dengan tombol Ubah di tabel daftar
     return `<li><span class="pg-ada-skor">${r.skor === '' || r.skor == null ? '–' : esc(String(r.skor).replace('.', ','))}</span><span class="small">${ket(r) || '<span class="muted">tanpa keterangan</span>'}${r.catatan ? `<br><span class="muted">${esc(String(r.catatan).slice(0, 120))}${String(r.catatan).length > 120 ? '…' : ''}</span>` : ''}</span>${bisaUbah ? `<button type="button" class="btn ghost sm" data-pg-ubah="${esc(String(r.id))}">Ubah</button>` : ''}</li>`;
@@ -1280,7 +1328,7 @@ function renderSampel() {
         <li><strong>FGD:</strong> Guest, Namey &amp; McKenna (2016/2017), <em>Field Methods</em> 29(1): 2–3 grup menangkap sekitar 80% tema, 3–6 grup sekitar 90%. Isi 6–10 orang per grup adalah praktik umum FGD (Krueger &amp; Casey). Satu grup sebaiknya satu kelompok jabatan.</li>
         <li><strong>Observasi:</strong> akar kuadrat jumlah lokasi, dipinjam dari sampling sertifikasi multi-lokasi (panduan IAF), ditambah area berisiko tinggi yang dipilih atas pertimbangan (sampling berbasis risiko, ISO 19011).</li>
         <li><strong>Tinjauan dokumen:</strong> analogi sampling audit (akar kuadrat, minimal 3) atas rekaman 2 tahun terakhir, sejalan dengan kewajiban audit internal SMKP 2 tahun. Dasar paling lemah; anggap panduan kasar.</li>
-        <li><strong>Penting:</strong> nilai FGD diambil dari grup terendah, jadi jumlah grup sebaiknya tetap dari periode ke periode. Bila satu kelompok tersebar di unit atau kontraktor yang sangat berbeda, tambahkan orang dari unit yang belum terwakili.</li>
+        <li><strong>Penting:</strong> nilai FGD, Wawancara, dan Observasi diambil dari grup, narasumber, atau area terendah, jadi jumlah grup, narasumber, dan area sebaiknya tetap dari periode ke periode. Bila satu kelompok tersebar di unit atau kontraktor yang sangat berbeda, tambahkan orang dari unit yang belum terwakili.</li>
       </ul></details>
     </div>
     <div class="card"><div class="card-head"><div><h3>Ketentuan sampel per metode</h3>

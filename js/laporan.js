@@ -43,7 +43,7 @@ const LAP_FIELDS = [
 const LAP_DEF = {
   dasar: 'Penilaian Tingkat Pencapaian Kinerja Keselamatan Pertambangan ini merupakan bagian dari penerapan Elemen SMKP Minerba sesuai dengan Keputusan Direktur Jenderal Mineral dan Batubara Nomor 185.K/30/DJB/2019 dan Keputusan Direktur Jenderal Mineral dan Batubara Nomor 10.K/MB.01/DJB.T/2023 tentang Petunjuk Teknis Penilaian Tingkat Pencapaian Kinerja Keselamatan Pertambangan.',
   ruang: 'Lingkup penilaian dilakukan di area site {perusahaan} beserta mitra kerjanya.',
-  metode: 'Indikator, parameter, item pengukuran, serta metode dan alat ukur setiap item terlampir (Lampiran 1). Metode yang dipakai: tinjauan dokumen, kuesioner, wawancara, focus group discussion (FGD), observasi, analisis, dan pengujian. Untuk setiap item, nilai yang dipakai adalah nilai terendah di antara metode yang menilai item tersebut.',
+  metode: 'Indikator, parameter, item pengukuran, serta metode dan alat ukur setiap item terlampir (Lampiran 1). Metode yang dipakai: tinjauan dokumen, kuesioner, wawancara, focus group discussion (FGD), observasi, analisis, dan pengujian. Nilai kuesioner, tinjauan dokumen, analisis, dan pengujian adalah rata-rata isian; nilai FGD, wawancara, dan observasi adalah nilai grup, narasumber, atau area terendah. Untuk setiap item, nilai yang dipakai adalah nilai terendah di antara metode yang menilai item tersebut.',
   rangkaian: 'Persiapan:\n- Pembentukan tim : 1 Hari\n- Rapat koordinasi awal tim : 1 Hari\n- Pembagian tugas tim : 1 Hari\n- Identifikasi dokumen penilaian : 2 Hari\n- Pembuatan kuesioner : 5 Hari\nPelaksanaan:\n- Penyebaran kuesioner : 7 Hari\n- Tinjauan dokumen : 5 Hari\n- Pelaksanaan observasi : 5 Hari\n- Focus group discussion : 2 Hari\n- Wawancara : 5 Hari\nAnalisis & Pelaporan:\n- Analisis data dan validasi : 7 Hari\n- Pembuatan laporan : 5 Hari',
   p24: '{singkatan} telah melaksanakan Penilaian Tingkat Pencapaian Kinerja Keselamatan Pertambangan berdasarkan Keputusan Direktur Jenderal Mineral dan Batubara Nomor 10.K/MB.01/DJB.T/2023 tentang Petunjuk Teknis Penilaian Tingkat Pencapaian Kinerja Keselamatan Pertambangan.\n\nDalam pelaksanaannya {singkatan} mengidentifikasi tingkatan kinerja keselamatan pertambangan dan menganalisis kesenjangan (gap) kinerja keselamatan pertambangan, sehingga dapat menyusun program peningkatan sesuai dengan hasil penilaian.\n\nManajemen {singkatan} menetapkan Penilaian Tingkat Pencapaian Kinerja Keselamatan Pertambangan wajib diterapkan sesuai dengan peraturan perundangan. Pelaksanaan penilaian meliputi 4 indikator penting sesuai dengan peraturan perundangan, yaitu:',
   penutup: ''
@@ -54,10 +54,11 @@ const LAP_DEF_LAMA = {
   metode: 'Penilaian memakai tujuh metode pengumpulan data: tinjauan dokumen, kuesioner, wawancara, FGD, observasi, analisis, dan pengujian. Untuk setiap item pengukuran, nilai yang dipakai adalah nilai terendah di antara metode yang tersedia. Nilai kuesioner adalah rata-rata responden (satu nomor badge satu suara). Nilai FGD adalah nilai grup terendah. Skor sub-parameter = jumlah nilai item / (jumlah item × 5) × bobot sub-parameter; skor indikator adalah jumlah sub-parameter, dan skor total adalah jumlah empat indikator.',
   penutup: 'Demikian laporan penilaian ini dibuat untuk dipakai sebagai bahan Rapat Tinjauan Manajemen SMKP dan penyusunan program tahun berikutnya.'
 };
+const LAP_DEF_110 = { metode: 'Indikator, parameter, item pengukuran, serta metode dan alat ukur setiap item terlampir (Lampiran 1). Metode yang dipakai: tinjauan dokumen, kuesioner, wawancara, focus group discussion (FGD), observasi, analisis, dan pengujian. Untuk setiap item, nilai yang dipakai adalah nilai terendah di antara metode yang menilai item tersebut.' };
 const lapKey = (pid) => 'escml_lap_' + pid;
 function lapBaca(pid) {
   let o = {}; try { o = JSON.parse(localStorage.getItem(lapKey(pid)) || '{}') || {}; } catch (e) { o = {}; }
-  Object.keys(LAP_DEF_LAMA).forEach(k => { if (o[k] !== undefined && String(o[k]).trim() === String(LAP_DEF_LAMA[k]).trim()) delete o[k]; });
+  [LAP_DEF_LAMA, LAP_DEF_110].forEach(lama => Object.keys(lama).forEach(k => { if (o[k] !== undefined && String(o[k]).trim() === String(lama[k]).trim()) delete o[k]; }));
   return o;
 }
 function lapTulis(pid, o) { try { localStorage.setItem(lapKey(pid), JSON.stringify(o)); } catch (e) { /* abaikan */ } }
