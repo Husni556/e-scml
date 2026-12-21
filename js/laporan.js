@@ -74,7 +74,7 @@ function renderLaporan() {
   $('#view').innerHTML = `<div class="card"><div class="card-head"><div><h3>Laporan penilaian</h3>
     <p class="muted small">Susunan mengikuti format Laporan Pelaksanaan Penilaian Tingkat Pencapaian Kinerja Keselamatan Pertambangan: sampul, 1 Latar Belakang, 2 Gambaran Umum dan Metode, 3 Ringkasan dan Hasil per indikator (dengan catatan per item dan opsi program), 4 Lampiran dan pengesahan. Nama dan singkatan perusahaan diambil dari Pengaturan. Catatan per item dan opsi program diisi di menu Program Peningkatan. Isian di bawah tersimpan per periode di browser ini.</p></div></div>
     <div class="toolbar"><select id="lp-per" aria-label="Periode laporan">${periodeOptions()}</select>
-      <button class="btn" id="lp-buat">Pratinjau &amp; cetak PDF</button></div>
+      <button class="btn" id="lp-buat">Pratinjau &amp; cetak PDF</button><button class="btn secondary" id="lp-xlsx">Unduh Excel (format workbook penilaian)</button></div>
     <form id="lp-form" class="form-grid" style="max-width:760px"></form>
     <p class="muted small" id="lp-info"></p></div>`;
   const gambar = () => {
@@ -90,6 +90,15 @@ function renderLaporan() {
   $('#lp-per').addEventListener('change', (e) => { S.periodeId = e.target.value; gambar(); });
   gambar();
   $('#lp-buat').addEventListener('click', lapBuat);
+  $('#lp-xlsx').addEventListener('click', async () => {
+    const b = $('#lp-xlsx'), info = $('#lp-info'); b.disabled = true; info.textContent = 'Menyusun berkas Excel… (pertama kali butuh beberapa detik)';
+    try {
+      const r = await eksporExcel($('#lp-per').value);
+      info.textContent = 'Berkas Excel diunduh. Sheet Resume dan Final dihitung ulang otomatis saat dibuka di Excel.' + (r.tidakAda.length ? ' ' + r.tidakAda.length + ' item tidak punya baris di templat (lihat lembar Info).' : '');
+      toast('Berkas Excel diunduh.');
+    } catch (e) { info.textContent = e.net ? 'Unduh Excel butuh sinyal.' : e.message; toast(info.textContent, 'error'); }
+    finally { b.disabled = false; }
+  });
 }
 
 async function lapBuat() {
