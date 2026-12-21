@@ -92,6 +92,8 @@ const SCHEMA = {
   Kuesioner: { title: 'Kuesioner', pk: 'id', cols: [PERIODE_F, ITEM_F, SKOR_F, CATATAN_F] },
   Program: { title: 'Program Peningkatan', pk: 'id', cols: [
     Object.assign({}, PERIODE_F, { hideList: true }), Object.assign({}, ITEM_F, { lk: 'Item' }),
+    { k: 'temuan', l: 'Catatan / temuan item', t: 'textarea', hideList: true, h: 'Masuk kolom "Catatan per item pengukuran" di laporan, mis. "Temuan saat observasi masih ditemukan pekerja yang belum memahami bahaya pekerjaannya."' },
+    { k: 'reff', l: 'Reff metode', hideList: true, h: 'Mis. "Tinjauan Dokumen & Wawancara". Kosongkan agar diisi otomatis dari metode yang menilai item ini.' },
     { k: 'nilai_awal', l: 'Nilai item saat program dibuat', lk: 'Nilai awal', t: 'number', min: 0, max: 5, step: '0.01', h: 'Terisi otomatis bila baris dibuat dari tombol "Buat dari item di bawah Proaktif".' },
     { k: 'opsi_program', l: 'Opsi program peningkatan', t: 'textarea', req: true, lk: 'Program' },
     { k: 'durasi', l: 'Durasi', h: 'Mis. 6 bulan, Jan–Jun 2027.', hideList: true },
@@ -292,7 +294,7 @@ function logout(silent) {
   if (!silent) toast('Anda sudah keluar.');
 }
 
-const APP_VER = typeof APP_VERSION === 'string' ? APP_VERSION : '1.9.1';
+const APP_VER = typeof APP_VERSION === 'string' ? APP_VERSION : '1.10.0';
 const HC_DEFAULT = { pembuat: 'Husni Syahuri', tahun: '2026', kontak: 'husni.mpenk@gmail.com' };
 
 function hakCipta() {
@@ -656,7 +658,7 @@ function fgdRingkas(rows) {
 
 
 // ---------- Program peningkatan ----------
-// Baris program per item; terhubung ke Lampiran A laporan. Tombol isi otomatis membuat baris untuk item bernilai < 4 (di bawah Proaktif).
+// Baris program per item; terhubung ke Lampiran 3 laporan. Tombol isi otomatis membuat baris untuk item bernilai < 4 (di bawah Proaktif).
 function programItemLemah(h) {
   const out = [];
   (h.indikator || []).forEach(i => (i.sub || []).forEach(s => (s.items || []).forEach(it => { if (it.x != null && it.x < 4) out.push({ kode: it.kode, x: it.x, ind: i.kode, sub: s.nama }); })));
@@ -672,7 +674,7 @@ function renderProgram() {
   const bisa = canWrite('Program');
   return renderList('Program', {
     html: `<div class="card"><div class="card-head"><div><h3>Program peningkatan</h3>
-      <p class="muted small">Dasar: Kepdirjen bagian G. Program untuk item di bawah Proaktif (nilai &lt; 4) yang disahkan Komite Keselamatan Pertambangan dimuat di RKAB K3 tahun berikutnya. Isi di sini otomatis masuk Lampiran A laporan. Pantau status dan bukti penyelesaian sepanjang tahun.</p></div></div>
+      <p class="muted small">Dasar: Kepdirjen bagian G. Program untuk item di bawah Proaktif (nilai &lt; 4) yang disahkan Komite Keselamatan Pertambangan dimuat di RKAB K3 tahun berikutnya. Catatan temuan dan opsi program di sini otomatis masuk bab 3 (catatan per item) dan Lampiran 3 laporan. Pantau status dan bukti penyelesaian sepanjang tahun.</p></div></div>
       <p class="small" id="pr-ring">–</p>
       ${bisa ? '<div class="toolbar"><button class="btn secondary" id="pr-auto">Buat dari item di bawah Proaktif</button><span class="muted small" id="pr-info"></span></div>' : ''}</div>`,
     bind: () => {
@@ -1403,7 +1405,7 @@ function usulanSampel(p) {
 
 // ---------- Pengaturan ----------
 const CONFIG_FIELDS = [
-  ['app_name', 'Nama aplikasi'], ['org_name', 'Nama perusahaan'], ['site_name', 'Nama site'],
+  ['app_name', 'Nama aplikasi'], ['org_name', 'Nama perusahaan'], ['org_singkat', 'Singkatan perusahaan (dipakai di kalimat laporan, mis. "ABC")'], ['site_name', 'Nama site'],
   ['alamat', 'Alamat kantor'], ['logo_url', 'Link logo (PNG transparan/SVG, tinggi maks 200 px)'],
   ['ttd1_nama', 'Penanda tangan 1 (Dibuat): nama'], ['ttd1_jabatan', 'Penanda tangan 1: jabatan'],
   ['ttd2_nama', 'Penanda tangan 2 (Diketahui): nama'], ['ttd2_jabatan', 'Penanda tangan 2: jabatan'],

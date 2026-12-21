@@ -2,49 +2,86 @@
 // Hasil dibuat sebagai halaman A4 lalu dicetak ke PDF dari browser. Angka dihitung server (aksi "skor"), bukan di sini.
 'use strict';
 
+// Isian laporan per periode (disimpan di browser). '#' = judul kelompok isian.
+// Teks bawaan memakai penanda {perusahaan} dan {singkatan}; diganti dengan Nama perusahaan dan Singkatan di Pengaturan.
 const LAP_FIELDS = [
+  ['#', 'Sampul dan identitas'],
   ['mulai', 'Tanggal mulai pengukuran', 'text', 'mis. 18 Mei 2026'],
   ['selesai', 'Tanggal selesai pengukuran', 'text', 'mis. 3 Juli 2026'],
-  ['site', 'Alamat site / lokasi tambang', 'text', ''],
-  ['komoditas', 'Jenis perizinan dan komoditas', 'text', 'mis. IUPK / batubara'],
-  ['pekerja', 'Jumlah pekerja (rincian perusahaan, mitra kerja)', 'text', 'mis. 28.213 (3.330 + 1.783 + 23.100)'],
+  ['site', 'Alamat kantor site', 'text', 'mis. Gedung Kantor Site, Kecamatan …, Kabupaten …'],
+  ['perizinan', 'Jenis perizinan', 'text', 'mis. Izin Usaha Pertambangan Khusus (IUPK)'],
+  ['komoditas', 'Jenis komoditas', 'text', 'mis. Tambang Batubara'],
+  ['pejabat', 'Pimpinan perusahaan (satu per baris, "Jabatan: Nama")', 'area', 'Presiden Direktur: …\nKTT: …\nGM HSES: …'],
+  ['pekerja', 'Jumlah pekerja saat penilaian', 'text', 'mis. 28.213'],
+  ['pekerja_rinci', 'Rincian jumlah pekerja', 'text', 'mis. terdiri dari 3.330 karyawan, 1.783 karyawan labour supply, dan 23.100 karyawan mitra kerja'],
+  ['legal', 'Dasar perizinan (nomor SK, luas wilayah, masa berlaku)', 'area', 'mis. {perusahaan} merupakan perusahaan pertambangan dengan … berdasarkan Surat Keputusan nomor … dengan luas … Ha sampai dengan …'],
+  ['#', 'Bab 1. Latar belakang'],
+  ['dasar', 'Dasar penilaian (teks bawaan, boleh diubah)', 'area', ''],
+  ['latar', 'Tujuan / konteks penilaian (opsional)', 'area', 'mis. Penilaian kembali ini bertujuan untuk mendapatkan gambaran tingkat kinerja keselamatan pertambangan sejak penilaian pertama pada tahun 2023.'],
+  ['alasan', 'Alasan penilaian dilakukan (satu per baris, menjadi daftar a, b, c)', 'area', 'Penilaian reguler 3 tahunan\nTerjadi pergantian direksi\nTerjadi kecelakaan fatal'],
+  ['#', 'Bab 2. Gambaran umum dan metode'],
+  ['kegiatan', 'Kegiatan perusahaan (2.2)', 'area', 'Uraian kegiatan operasional perusahaan.'],
+  ['gambar_proses', 'Link gambar proses kegiatan (opsional)', 'text', 'https://… (gambar PNG/JPG)'],
+  ['gambar_org', 'Link gambar struktur organisasi (opsional)', 'text', 'https://… (gambar PNG/JPG)'],
+  ['ruang', 'Ruang lingkup penilaian (2.3.1)', 'area', ''],
+  ['tim', 'Tim penilai dan SME (2.3.2), satu per baris "Peran : Nama"', 'area', 'Lead Assessor : …\nAssessor : …'],
+  ['metode', 'Metode dan alat ukur (2.3.3)', 'area', ''],
+  ['rangkaian', 'Rangkaian pelaksanaan (2.3.4). Judul tahap diakhiri ":", kegiatan diawali "- " dan diakhiri ": N Hari"', 'area', ''],
+  ['p24', 'Penilaian tingkat pencapaian (2.4)', 'area', ''],
+  ['#', 'Bab 3. Ringkasan dan hasil'],
+  ['rincian', 'Rincian pengumpulan data (kosongkan = otomatis dari data aplikasi), satu per baris', 'area', 'Penyebaran Kuesioner: …\nTinjauan Dokumen: …'],
+  ['kesA', 'Kalimat hasil indikator 1 (kosongkan = otomatis)', 'area', ''],
+  ['kesB', 'Kalimat hasil indikator 2 (kosongkan = otomatis)', 'area', ''],
+  ['kesC', 'Kalimat hasil indikator 3 (kosongkan = otomatis)', 'area', ''],
+  ['kesD', 'Kalimat hasil indikator 4 (kosongkan = otomatis)', 'area', ''],
+  ['#', 'Bab 4. Lampiran dan pengesahan'],
+  ['penutup', 'Kalimat sebelum tanda tangan (opsional)', 'area', ''],
   ['kota', 'Kota penandatanganan', 'text', ''],
-  ['tgl', 'Tanggal laporan', 'text', 'mis. 10 Juli 2026'],
-  ['dasar', 'Bab 1: dasar penilaian (teks bawaan, boleh diubah)', 'area', ''],
-  ['latar', 'Latar belakang tambahan (alasan penilaian, mis. siklus 3 tahunan, pergantian direksi)', 'area', ''],
-  ['tim', 'Tim penilai dan SME (satu orang per baris: nama, peran, no. registrasi KaIT)', 'area', ''],
-  ['kegiatan', 'Kegiatan perusahaan (ringkas)', 'area', ''],
-  ['metode', 'Bab 2.3: penjelasan metode (teks bawaan, boleh diubah)', 'area', ''],
-  ['penutup', 'Bab 5: kalimat penutup (teks bawaan, boleh diubah)', 'area', ''],
-  ['kesA', 'Kesimpulan indikator A (kosongkan = otomatis)', 'area', ''],
-  ['kesB', 'Kesimpulan indikator B (kosongkan = otomatis)', 'area', ''],
-  ['kesC', 'Kesimpulan indikator C (kosongkan = otomatis)', 'area', ''],
-  ['kesD', 'Kesimpulan indikator D (kosongkan = otomatis)', 'area', '']
+  ['tgl', 'Tanggal laporan', 'text', 'mis. 3 Juli 2026']
 ];
 
 const LAP_DEF = {
+  dasar: 'Penilaian Tingkat Pencapaian Kinerja Keselamatan Pertambangan ini merupakan bagian dari penerapan Elemen SMKP Minerba sesuai dengan Keputusan Direktur Jenderal Mineral dan Batubara Nomor 185.K/30/DJB/2019 dan Keputusan Direktur Jenderal Mineral dan Batubara Nomor 10.K/MB.01/DJB.T/2023 tentang Petunjuk Teknis Penilaian Tingkat Pencapaian Kinerja Keselamatan Pertambangan.',
+  ruang: 'Lingkup penilaian dilakukan di area site {perusahaan} beserta mitra kerjanya.',
+  metode: 'Indikator, parameter, item pengukuran, serta metode dan alat ukur setiap item terlampir (Lampiran 1). Metode yang dipakai: tinjauan dokumen, kuesioner, wawancara, focus group discussion (FGD), observasi, analisis, dan pengujian. Untuk setiap item, nilai yang dipakai adalah nilai terendah di antara metode yang menilai item tersebut.',
+  rangkaian: 'Persiapan:\n- Pembentukan tim : 1 Hari\n- Rapat koordinasi awal tim : 1 Hari\n- Pembagian tugas tim : 1 Hari\n- Identifikasi dokumen penilaian : 2 Hari\n- Pembuatan kuesioner : 5 Hari\nPelaksanaan:\n- Penyebaran kuesioner : 7 Hari\n- Tinjauan dokumen : 5 Hari\n- Pelaksanaan observasi : 5 Hari\n- Focus group discussion : 2 Hari\n- Wawancara : 5 Hari\nAnalisis & Pelaporan:\n- Analisis data dan validasi : 7 Hari\n- Pembuatan laporan : 5 Hari',
+  p24: '{singkatan} telah melaksanakan Penilaian Tingkat Pencapaian Kinerja Keselamatan Pertambangan berdasarkan Keputusan Direktur Jenderal Mineral dan Batubara Nomor 10.K/MB.01/DJB.T/2023 tentang Petunjuk Teknis Penilaian Tingkat Pencapaian Kinerja Keselamatan Pertambangan.\n\nDalam pelaksanaannya {singkatan} mengidentifikasi tingkatan kinerja keselamatan pertambangan dan menganalisis kesenjangan (gap) kinerja keselamatan pertambangan, sehingga dapat menyusun program peningkatan sesuai dengan hasil penilaian.\n\nManajemen {singkatan} menetapkan Penilaian Tingkat Pencapaian Kinerja Keselamatan Pertambangan wajib diterapkan sesuai dengan peraturan perundangan. Pelaksanaan penilaian meliputi 4 indikator penting sesuai dengan peraturan perundangan, yaitu:',
+  penutup: ''
+};
+// Teks bawaan versi sebelumnya: bila isian tersimpan masih sama persis, pakai teks bawaan baru.
+const LAP_DEF_LAMA = {
   dasar: 'Penilaian ini dilaksanakan sesuai Keputusan Direktur Jenderal Mineral dan Batubara Nomor 10.K/MB.01/DJB.T/2023 tentang Petunjuk Teknis Penilaian Kinerja Keselamatan Pertambangan (sebelumnya Kepdirjen 185.K/30/DJB/2019) untuk mengukur tingkat kematangan budaya keselamatan pertambangan pada empat indikator: Partisipasi Pekerja Tambang, Tanggung Jawab Pimpinan Unit Kerja, Analisa dan Statistik Kecelakaan Kerja, serta Upaya Pengendalian yang Dilakukan.',
   metode: 'Penilaian memakai tujuh metode pengumpulan data: tinjauan dokumen, kuesioner, wawancara, FGD, observasi, analisis, dan pengujian. Untuk setiap item pengukuran, nilai yang dipakai adalah nilai terendah di antara metode yang tersedia. Nilai kuesioner adalah rata-rata responden (satu nomor badge satu suara). Nilai FGD adalah nilai grup terendah. Skor sub-parameter = jumlah nilai item / (jumlah item × 5) × bobot sub-parameter; skor indikator adalah jumlah sub-parameter, dan skor total adalah jumlah empat indikator.',
   penutup: 'Demikian laporan penilaian ini dibuat untuk dipakai sebagai bahan Rapat Tinjauan Manajemen SMKP dan penyusunan program tahun berikutnya.'
 };
 const lapKey = (pid) => 'escml_lap_' + pid;
-function lapBaca(pid) { try { return JSON.parse(localStorage.getItem(lapKey(pid)) || '{}'); } catch (e) { return {}; } }
+function lapBaca(pid) {
+  let o = {}; try { o = JSON.parse(localStorage.getItem(lapKey(pid)) || '{}') || {}; } catch (e) { o = {}; }
+  Object.keys(LAP_DEF_LAMA).forEach(k => { if (o[k] !== undefined && String(o[k]).trim() === String(LAP_DEF_LAMA[k]).trim()) delete o[k]; });
+  return o;
+}
 function lapTulis(pid, o) { try { localStorage.setItem(lapKey(pid), JSON.stringify(o)); } catch (e) { /* abaikan */ } }
+// Nilai bawaan isian yang bergantung pada Pengaturan (pejabat dari penanda tangan 2 dan 3).
+function lapAwal() {
+  const cfg = S.boot.config || {};
+  const pj = [2, 3].map(n => cfg['ttd' + n + '_jabatan'] && cfg['ttd' + n + '_nama'] ? cfg['ttd' + n + '_jabatan'] + ': ' + cfg['ttd' + n + '_nama'] : '').filter(Boolean).reverse().join('\n');
+  return Object.assign({ site: cfg.site_name || '', pejabat: pj }, LAP_DEF);
+}
 
 function renderLaporan() {
   if (!canSeeScore()) { $('#view').innerHTML = '<div class="card"><p class="empty">Peran Anda tidak boleh membuat laporan.</p></div>'; return; }
   $('#view').innerHTML = `<div class="card"><div class="card-head"><div><h3>Laporan penilaian</h3>
-    <p class="muted small">Struktur mengikuti laporan contoh: sampul, latar belakang, gambaran umum, ringkasan dan hasil per indikator, tingkat pencapaian total, lampiran (resume dan rekomendasi program), penutup dengan tiga tanda tangan. Skor dihitung otomatis dari data periode. Isian di bawah hanya untuk teks yang tidak ada di data.</p></div></div>
+    <p class="muted small">Susunan mengikuti format Laporan Pelaksanaan Penilaian Tingkat Pencapaian Kinerja Keselamatan Pertambangan: sampul, 1 Latar Belakang, 2 Gambaran Umum dan Metode, 3 Ringkasan dan Hasil per indikator (dengan catatan per item dan opsi program), 4 Lampiran dan pengesahan. Nama dan singkatan perusahaan diambil dari Pengaturan. Catatan per item dan opsi program diisi di menu Program Peningkatan. Isian di bawah tersimpan per periode di browser ini.</p></div></div>
     <div class="toolbar"><select id="lp-per" aria-label="Periode laporan">${periodeOptions()}</select>
       <button class="btn" id="lp-buat">Pratinjau &amp; cetak PDF</button></div>
     <form id="lp-form" class="form-grid" style="max-width:760px"></form>
     <p class="muted small" id="lp-info"></p></div>`;
   const gambar = () => {
-    const pid = $('#lp-per').value, v = lapBaca(pid), cfg = S.boot.config || {};
-    const awal = { site: cfg.site_name || '', kota: '', tgl: '', dasar: LAP_DEF.dasar, metode: LAP_DEF.metode, penutup: LAP_DEF.penutup };
+    const pid = $('#lp-per').value, v = lapBaca(pid), awal = lapAwal();
     $('#lp-form').innerHTML = LAP_FIELDS.map(([k, l, t, ph]) => {
+      if (k === '#') return `<h4 class="lp-grp" style="grid-column:1/-1;margin:14px 0 0">${esc(l)}</h4>`;
       const val = v[k] !== undefined ? v[k] : (awal[k] || '');
-      return t === 'area' ? `<label style="grid-column:1/-1"><span>${esc(l)}</span><textarea data-k="${k}" rows="3">${esc(val)}</textarea></label>`
+      return t === 'area' ? `<label style="grid-column:1/-1"><span>${esc(l)}</span><textarea data-k="${k}" rows="${['rangkaian', 'p24', 'kegiatan'].includes(k) ? 6 : 3}" placeholder="${esc(ph)}">${esc(val)}</textarea></label>`
         : `<label><span>${esc(l)}</span><input data-k="${k}" value="${esc(val)}" placeholder="${esc(ph)}"></label>`;
     }).join('');
     $('#lp-form').oninput = () => { const o = {}; $('#lp-form').querySelectorAll('[data-k]').forEach(e => { o[e.dataset.k] = e.value; }); lapTulis($('#lp-per').value, o); };
@@ -58,9 +95,12 @@ async function lapBuat() {
   const pid = $('#lp-per').value; if (!pid) { toast('Pilih periode dulu.', 'error'); return; }
   const btn = $('#lp-buat'); btn.disabled = true; $('#lp-info').textContent = 'Menghitung skor…';
   try {
-    const [h, d, prog] = await Promise.all([call('skor', { periode_id: pid }), call('dashboard', { periode_id: pid }), call('list', { sheet: 'Program' }).catch(() => [])]);
+    const daftar = (sheet) => call('list', { sheet }).then(r => (r || []).filter(x => String(x.periode_id) === String(pid))).catch(() => []);
+    const [h, d, prog, ks, obs, td, wwc, fgd] = await Promise.all([call('skor', { periode_id: pid }), call('dashboard', { periode_id: pid }), daftar('Program'),
+      call('ksRingkasan', { periode_id: pid }).catch(() => null), daftar('Observasi'), daftar('Tinjauan_Dokumen'), daftar('Wawancara'), daftar('FGD_Skor')]);
     const per = S.boot.periode.find(p => String(p.periode_id) === String(pid)) || {};
-    lapTampil(lapHtml(h, d, per, lapBaca(pid), (prog || []).filter(r => String(r.periode_id) === String(pid))), per);
+    const v = Object.assign(lapAwal(), lapBaca(pid));
+    lapTampil(lapHtml(h, d, per, v, prog, { ks, obs, td, wwc, fgd, target: lapTargetKs() }), per);
     $('#lp-info').textContent = '';
   } catch (e) { $('#lp-info').textContent = e.net ? 'Laporan butuh sinyal untuk menghitung skor.' : e.message; toast($('#lp-info').textContent, 'error'); }
   finally { btn.disabled = false; }
@@ -89,103 +129,190 @@ const lf = (v, d = 2) => (v === null || v === undefined || isNaN(v)) ? '–' : N
 const lpct = (v) => lf(v * 100, 2) + '%';
 const lnl = (t) => esc(t).replace(/\n/g, '<br>');
 
+// Target sampel kuesioner dari menu Target Sampel (disimpan di browser yang sama). 0 bila belum diisi.
+function lapTargetKs() {
+  let s = {}; try { s = JSON.parse(localStorage.getItem('escml_sampel3') || '{}') || {}; } catch (e) { s = {}; }
+  const e = Math.min(5, Number(s.e) || 5) / 100, rows = (s.strata || []).map(r => Math.max(0, Math.floor(Number(r.N) || 0))).filter(n => n > 0);
+  if (rows.length) return s.mode === 'prop' ? slovin(rows.reduce((x, y) => x + y, 0), e) : rows.reduce((x, n) => x + slovin(n, e), 0);
+  return slovin(Number(s.Ntot) || 0, e);
+}
+
+const LAP_METODE = { TD: 'Tinjauan Dokumen', KS: 'Kuesioner', WWC: 'Wawancara', FGD: 'FGD', OBS: 'Observasi', ANL: 'Analisa', PJ: 'Pengujian' };
+const LAP_URUT = ['TD', 'KS', 'WWC', 'FGD', 'OBS', 'ANL', 'PJ'];
+const lapGabung = (a) => a.length <= 1 ? (a[0] || '') : a.slice(0, -1).join(', ') + ' & ' + a[a.length - 1];
+const lapUnik = (rows, k) => new Set(rows.map(r => String(r[k] || '').trim().toLowerCase()).filter(Boolean)).size;
+
+// Kalimat hasil per indikator (pola laporan acuan).
 function lapKesimpulan(ind) {
-  const subs = ind.sub.filter(s => s.terisi).map(s => ({ n: s.nama, p: s.bobot ? s.skor / s.bobot : 0 })).sort((a, b) => a.p - b.p);
-  if (!ind.item_terisi) return `Indikator ${ind.kode} belum memiliki data penilaian.`;
-  let t = `Indikator ${ind.kode} (${ind.nama}) memperoleh nilai ${lf(ind.skor)} dari nilai maksimum ${lf(ind.bobot)} (${lpct(ind.persen)}), berada pada kategori ${ind.kategori}.`;
-  if (subs.length > 1) t += ` Parameter dengan capaian terendah adalah ${subs[0].n} (${lpct(subs[0].p)}), sedangkan tertinggi ${subs[subs.length - 1].n} (${lpct(subs[subs.length - 1].p)}).`;
+  if (!ind.item_terisi) return `Indikator ${ind.nama} belum memiliki data penilaian.`;
+  let t = `Nilai capaian pada Indikator ${ind.nama} adalah ${lf(ind.skor)} dari nilai maksimum yaitu ${lf(ind.bobot)} atau ${lpct(ind.persen)} sehingga masuk dalam kategori "${ind.kategori}".`;
   if (ind.item_terisi < ind.item_total) t += ` Catatan: baru ${ind.item_terisi} dari ${ind.item_total} item pengukuran yang terisi.`;
   return t;
 }
 
-function lapHtml(h, d, per, v, prog) {
-  prog = prog || [];
-  const cfg = S.boot.config || {}, org = cfg.org_name || '', logo = cfg.logo_url || '';
+// Rincian pengumpulan data otomatis dari isian aplikasi.
+function lapRincian(d, x) {
+  const ent = {}; (d.per_metode || []).forEach(m => { ent[m.sheet] = m; });
+  const out = [], n = (s) => ent[s] ? ent[s].entri : 0, fn = (v) => Number(v).toLocaleString('id-ID');
+  const ks = x.ks && x.ks.responden ? x.ks.responden.unik : 0;
+  if (ks || n('Kuesioner')) {
+    const jml = ks || n('Kuesioner'), T = x.target;
+    out.push(`Penyebaran Kuesioner: ${fn(jml)} kuesioner${T ? ` / ${lf(jml / T * 100, 0)}% dari target ${fn(T)}` : ''}.`);
+  }
+  if (n('Tinjauan_Dokumen')) out.push(`Tinjauan Dokumen: ${fn(lapUnik(x.td, 'judul_dokumen') || n('Tinjauan_Dokumen'))} dokumen untuk ${fn(ent.Tinjauan_Dokumen.item)} item pengukuran.`);
+  if (n('Observasi')) { const ar = lapUnik(x.obs, 'area'), ob = lapUnik(x.obs, 'dibuat_oleh'); out.push(`Observasi: ${fn(ar || n('Observasi'))} titik observasi${ob ? ` oleh ${fn(ob)} observer` : ''}.`); }
+  if (n('FGD_Skor')) {
+    const grp = new Set(x.fgd.map(r => String(r.kelompok || '-') + '|' + String(r.sesi || '').trim().toLowerCase())).size;
+    const kel = [...new Set(x.fgd.map(r => String(r.kelompok || '').trim()).filter(Boolean))];
+    out.push(`Focus Group Discussion: ${fn(grp)} sesi/grup${kel.length ? ` dari ${lapGabung(kel)}` : ''}.`);
+  }
+  if (n('Wawancara')) out.push(`Wawancara: ${fn(lapUnik(x.wwc, 'responden_id') || n('Wawancara'))} narasumber.`);
+  if (n('Analisis')) out.push(`Analisa: ${fn(ent.Analisis.item)} item pengukuran.`);
+  if (n('Pengujian')) out.push(`Pengujian: ${fn(n('Pengujian'))} isian untuk ${fn(ent.Pengujian.item)} item pengukuran.`);
+  return out;
+}
+
+// Rangkaian pelaksanaan: baris "Tahap:" dan "- kegiatan : N Hari"; total hari dihitung.
+function lapRangkaian(t) {
+  let html = '<ul class="rk">', buka = false, total = 0;
+  String(t || '').split('\n').map(s => s.trim()).filter(Boolean).forEach(s => {
+    const m = /(\d+)\s*hari\s*$/i.exec(s); if (m && /^[-•]/.test(s)) total += Number(m[1]);
+    if (/^[-•]/.test(s)) { if (!buka) { html += '<ul>'; buka = true; } html += `<li>${esc(s.replace(/^[-•]\s*/, ''))}</li>`; }
+    else { if (buka) { html += '</ul>'; buka = false; } html += `<li>${esc(s.replace(/:$/, ''))} :</li>`; }
+  });
+  if (buka) html += '</ul>';
+  return html + (total ? `<li><strong>Total Hari Pelaksanaan : ${total} Hari</strong></li>` : '') + '</ul>';
+}
+
+function lapHtml(h, d, per, v, prog, x) {
+  prog = prog || []; x = x || { obs: [], td: [], wwc: [], fgd: [], target: 0 };
+  const cfg = S.boot.config || {}, org = cfg.org_name || 'Perusahaan', logo = cfg.logo_url || '';
+  const singkat = (cfg.org_singkat || '').trim() || org;
+  const tx = (s) => String(s || '').replace(/\{perusahaan\}/g, org).replace(/\{singkatan\}/g, singkat);
+  const par = (s) => tx(s).split(/\n\s*\n/).map(p => p.trim()).filter(Boolean).map(p => `<p>${lnl(p)}</p>`).join('');
   const hc = hakCipta();
-  const METODE = { TD: 'Tinjauan dokumen', KS: 'Kuesioner', WWC: 'Wawancara', FGD: 'FGD', OBS: 'Observasi', ANL: 'Analisis', PJ: 'Pengujian' };
-  const urut = ['TD', 'KS', 'WWC', 'FGD', 'OBS', 'ANL', 'PJ'];
   const periodeTeks = (v.mulai && v.selesai) ? `${v.mulai} – ${v.selesai}` : `${per.nama || ''} (${per.tahun || ''})`;
   const draft = !h.lengkap || String(per.status) !== 'disetujui';
-  const entri = {}; (d.per_metode || []).forEach(m => { entri[m.sheet] = m; });
-  const ent = (sheet) => entri[sheet] ? entri[sheet].entri : 0;
+  const subKode = (s) => { const k = s.items[0] && String(s.items[0].kode).split('.'); return k && k.length >= 2 ? k[0] + '.' + k[1] : ''; };
+  const reffAuto = (it) => lapGabung(LAP_URUT.filter(k => it && it.nilai && it.nilai[k] !== undefined).map(k => LAP_METODE[k]));
+  const itemPer = {}; h.indikator.forEach(i => i.sub.forEach(s => s.items.forEach(it => { itemPer[String(it.kode)] = it; })));
+  const progPer = {}; prog.forEach(p => { (progPer[String(p.kode_item)] = progPer[String(p.kode_item)] || []).push(p); });
+  const belum = (s) => String(s || '').trim() === '' || String(s).trim() === '(belum diisi)';
 
-  const css = `@page{size:A4;margin:20mm 18mm 20mm 18mm}*{box-sizing:border-box}body{font-family:"Times New Roman",serif;font-size:11.5pt;color:#000;line-height:1.45;margin:0}
-  h1{font-size:20pt;text-align:center;margin:0}h2{font-size:14pt;margin:22px 0 8px;border-bottom:2px solid #000;padding-bottom:3px;page-break-after:avoid}h3{font-size:12pt;margin:16px 0 6px;page-break-after:avoid}
-  table{width:100%;border-collapse:collapse;margin:6px 0 10px;font-size:10pt}th,td{border:1px solid #444;padding:4px 6px;vertical-align:top;text-align:left}th{background:#e8e8e8}td.n,th.n{text-align:right}
-  tr{page-break-inside:avoid}.cover{text-align:center;height:250mm;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:10px;page-break-after:always}
-  .cover img{max-height:90px;max-width:260px}.lbl{border:2px solid #000;padding:3px 14px;font-weight:bold;margin-top:30px}.pb{page-break-before:always}
-  .ttd{display:flex;gap:10px;margin-top:20px;page-break-inside:avoid}.ttd div{flex:1;text-align:center}.ttd .sp{height:70px}
-  .draft{border:2px dashed #b00;color:#b00;padding:6px 10px;margin:8px 0;font-weight:bold}.kat{font-weight:bold}.kecil{font-size:9pt;color:#444}
-  .foot{margin-top:24px;font-size:8.5pt;color:#555;border-top:1px solid #999;padding-top:4px}`;
+  const css = `@page{size:A4;margin:22mm 18mm 20mm 18mm;@top-right{content:"INTERNAL USE";font:bold 8.5pt Arial,sans-serif;letter-spacing:.04em;color:#333}}*{box-sizing:border-box}body{font-family:Arial,Helvetica,sans-serif;font-size:11pt;color:#000;line-height:1.5;margin:0}
+  .iu{text-align:right;font-size:8.5pt;font-weight:bold;letter-spacing:.04em;color:#333}@media print{.iu{display:none}}
+  h1{font-size:17pt;text-align:center;margin:0;line-height:1.3}h2{font-size:12.5pt;margin:20px 0 8px;page-break-after:avoid;text-transform:uppercase}h3{font-size:11.5pt;margin:14px 0 6px;page-break-after:avoid}h4{font-size:11pt;margin:10px 0 4px;page-break-after:avoid}
+  p{margin:6px 0;text-align:justify}table{width:100%;border-collapse:collapse;margin:6px 0 10px;font-size:9.5pt}th,td{border:1px solid #444;padding:4px 6px;vertical-align:top;text-align:left}th{background:#e8e8e8;text-align:center}td.n,th.n{text-align:center}
+  table.kv{font-size:11pt}table.kv td{border:0;padding:2px 4px}table.kv td.k{width:30%;white-space:nowrap}table.kv td.s{width:2%}
+  tr{page-break-inside:avoid}.cover{text-align:center;height:240mm;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:14px;page-break-after:always}
+  .cover img{max-height:100px;max-width:280px}.cover .o{font-size:15pt;font-weight:bold;margin-top:18px}.cover .l{font-weight:bold;margin-top:14px}.cover .a{text-transform:uppercase;max-width:150mm}.pb{page-break-before:always}
+  .fig{text-align:center;margin:10px 0}.fig img{max-width:100%;max-height:150mm}.fig div{font-size:9.5pt;font-style:italic;margin-top:4px}
+  ol.ab{list-style:lower-alpha;margin:4px 0 8px 22px;padding:0}ul.ds,ul.rk{margin:4px 0 8px 22px;padding:0}ul.rk ul{list-style:'- ';margin:0 0 4px 22px}
+  .ttd{display:flex;gap:10px;margin-top:14px;page-break-inside:avoid}.ttd div{flex:1;text-align:center}.ttd .sp{height:70px}
+  .draft{border:2px dashed #b00;color:#b00;padding:6px 10px;margin:8px 0;font-weight:bold}.kat{font-weight:bold}.kecil{font-size:9pt;color:#444}.mrg{font-style:italic;color:#555}
+  .foot{margin-top:24px;font-size:8pt;color:#555;border-top:1px solid #999;padding-top:4px}`;
 
   // ---- sampul
-  let b = `<div class="cover">${logo ? `<img src="${esc(logo)}" alt="Logo">` : ''}
-    <h1>LAPORAN PENILAIAN KINERJA<br>KESELAMATAN PERTAMBANGAN</h1><div style="font-size:14pt">Penilaian Tingkat Kematangan Budaya Keselamatan (SCML)</div>
-    <div style="font-size:16pt;font-weight:bold;margin-top:20px">${esc(org)}</div>
-    <div>${esc(cfg.alamat || '')}</div>${v.site ? `<div>Site: ${esc(v.site)}</div>` : ''}
-    <div style="margin-top:20px">Periode pengukuran: <strong>${esc(periodeTeks)}</strong></div>
-    <div class="lbl">INTERNAL USE</div></div>`;
-  if (draft) b += `<div class="draft">${h.lengkap ? '' : 'DRAFT: data pengukuran belum lengkap atau ada nilai di luar rentang. '}${String(per.status) !== 'disetujui' ? 'Status periode belum "Disetujui".' : ''}</div>`;
+  let b = `<div class="iu">INTERNAL USE</div><div class="cover">${logo ? `<img src="${esc(logo)}" alt="Logo">` : ''}
+    <h1>LAPORAN PELAKSANAAN PENILAIAN TINGKAT<br>PENCAPAIAN KINERJA KESELAMATAN<br>PERTAMBANGAN</h1>
+    <div class="o">${esc(org.toUpperCase())}</div>
+    ${cfg.alamat ? `<div class="l">ALAMAT KANTOR PUSAT :</div><div class="a">${esc(cfg.alamat)}</div>` : ''}
+    ${v.site ? `<div class="l">ALAMAT KANTOR SITE :</div><div class="a">${esc(v.site)}</div>` : ''}
+    <div class="l">PELAKSANAAN PENGUKURAN :</div><div class="a">${esc(periodeTeks)}</div></div>`;
+  if (draft) b += `<div class="draft">DRAFT: ${h.lengkap ? '' : 'data pengukuran belum lengkap atau ada nilai di luar rentang. '}${String(per.status) !== 'disetujui' ? 'Status periode belum "Disetujui".' : ''}</div>`;
 
-  // ---- bab 1
-  b += `<h2>1. Latar Belakang</h2>
-  <p>${lnl(v.dasar !== undefined ? v.dasar : LAP_DEF.dasar)}</p>
-  <p>Periode penilaian: ${esc(periodeTeks)}.</p>${v.latar ? `<p>${lnl(v.latar)}</p>` : ''}`;
+  // ---- 1. latar belakang
+  const alasan = String(v.alasan || '').split('\n').map(s => s.trim().replace(/^[a-z]\.\s*|^[-•]\s*/i, '')).filter(Boolean);
+  b += `<h2>1. Latar Belakang</h2>${par(v.dasar)}${par(v.latar)}
+    <p>${esc(org)}${singkat !== org ? `, yang selanjutnya disingkat ${esc(singkat)}` : ''}.${alasan.length ? ' Penilaian dilatarbelakangi :' : ''}</p>
+    ${alasan.length ? `<ol class="ab">${alasan.map(s => `<li>${esc(tx(s))},</li>`).join('').replace(/,<\/li>$/, '.</li>')}</ol>` : ''}`;
 
-  // ---- bab 2
-  b += `<h2>2. Gambaran Umum</h2><h3>2.1 Domisili dan legalitas</h3><table><tbody>
-    <tr><th style="width:32%">Nama perusahaan</th><td>${esc(org)}</td></tr><tr><th>Alamat kantor</th><td>${esc(cfg.alamat || '')}</td></tr>
-    <tr><th>Site</th><td>${esc(v.site || cfg.site_name || '')}</td></tr><tr><th>Perizinan dan komoditas</th><td>${esc(v.komoditas || '')}</td></tr>
-    <tr><th>Jumlah pekerja</th><td>${esc(v.pekerja || '')}</td></tr></tbody></table>`;
-  if (v.kegiatan) b += `<h3>2.2 Kegiatan perusahaan</h3><p>${lnl(v.kegiatan)}</p>`;
-  b += `<h3>2.3 Metode penilaian</h3><p>${lnl(v.metode !== undefined ? v.metode : LAP_DEF.metode)}</p>`;
-  b += v.tim ? `<p><strong>Tim penilai dan SME:</strong></p><table><thead><tr><th style="width:6%">No</th><th>Nama, peran, no. registrasi KaIT</th></tr></thead><tbody>${v.tim.split('\n').filter(x => x.trim()).map((x, i) => `<tr><td>${i + 1}</td><td>${esc(x)}</td></tr>`).join('')}</tbody></table>` : '';
-  b += `<h3>2.4 Indikator penilaian</h3><table><thead><tr><th>Indikator</th><th class="n">Bobot</th></tr></thead><tbody>${h.indikator.map(i => `<tr><td>${esc(i.kode)}. ${esc(i.nama)}</td><td class="n">${lf(i.bobot)}</td></tr>`).join('')}</tbody></table>`;
+  // ---- 2. gambaran umum
+  const kv = (k, val) => val ? `<tr><td class="k">${esc(k)}</td><td class="s">:</td><td>${val}</td></tr>` : '';
+  const pejabat = String(v.pejabat || '').split('\n').map(s => s.trim()).filter(Boolean).map(s => { const i = s.indexOf(':'); return i > 0 ? kv(s.slice(0, i).trim(), esc(s.slice(i + 1).trim())) : kv(s, ''); }).join('');
+  b += `<h2>2. Gambaran Umum</h2><p>Adapun gambaran umum ${esc(singkat)} adalah sebagai berikut :</p>
+    <h3>2.1 Domisili dan Legalitas</h3><table class="kv"><tbody>
+    ${kv('Nama Perusahaan', esc(org))}${kv('Alamat Perusahaan', esc(cfg.alamat || ''))}${kv('Alamat Site', esc(v.site || ''))}
+    ${kv('Jenis Perizinan', esc(v.perizinan || ''))}${kv('Jenis Komoditas', esc(v.komoditas || ''))}${pejabat}
+    ${kv('Jumlah Pekerja', v.pekerja ? esc(v.pekerja) + ' (pada saat penilaian dilakukan).' : '')}</tbody></table>${par(v.legal)}`;
+  b += `<h3>2.2 Kegiatan Perusahaan</h3>${par(v.kegiatan) || '<p class="mrg">(Uraian kegiatan perusahaan belum diisi.)</p>'}`;
+  if (v.gambar_proses) b += `<div class="fig"><img src="${esc(v.gambar_proses)}" alt="Proses kegiatan"><div>Gambar 1. Proses kegiatan di ${esc(org)}</div></div>`;
+  if (v.pekerja) b += `<p>Pada saat penilaian dilakukan, jumlah tenaga kerja ${esc(org)} adalah sebanyak ${esc(v.pekerja)} orang${v.pekerja_rinci ? ', ' + esc(tx(v.pekerja_rinci).replace(/^,\s*/, '')) : ''}.</p>`;
+  if (v.gambar_org) b += `<p>Struktur Organisasi ${esc(org)} adalah sebagai berikut:</p><div class="fig"><img src="${esc(v.gambar_org)}" alt="Struktur organisasi"><div>Gambar ${v.gambar_proses ? 2 : 1}. Struktur organisasi ${esc(org)}</div></div>`;
+  const tim = String(v.tim || '').split('\n').map(s => s.trim()).filter(Boolean);
+  b += `<h3>2.3 Metode Penilaian</h3>
+    <h4>2.3.1 Penentuan Ruang Lingkup Penilaian</h4><ul class="ds"><li>${esc(tx(v.ruang))}</li></ul>
+    <h4>2.3.2 Penentuan Tim Penilai &amp; Subject Matter Expert (SME) :</h4>${tim.length ? `<ul class="ds">${tim.map(s => `<li>${esc(s)}</li>`).join('')}</ul>` : '<p class="mrg">(Tim penilai belum diisi.)</p>'}
+    <h4>2.3.3 Penentuan Metode dan Alat Ukur</h4>${par(v.metode)}
+    <h4>2.3.4 Rangkaian Pelaksanaan</h4>${lapRangkaian(v.rangkaian)}
+    <h3>2.4 Penilaian Tingkat Pencapaian Kinerja Keselamatan Pertambangan</h3>${par(v.p24)}
+    <ul class="ds">${h.indikator.map(i => `<li>${esc(i.nama)}</li>`).join('')}</ul>`;
 
-  // ---- bab 3
-  b += `<h2 class="pb">3. Ringkasan Laporan</h2><h3>Ringkasan pengumpulan data</h3><table><thead><tr><th>Metode</th><th class="n">Entri data</th><th class="n">Item tercakup</th></tr></thead><tbody>` +
-    (d.per_metode || []).map(m => `<tr><td>${esc((METODE_LABEL_LAP[m.sheet]) || m.sheet)}</td><td class="n">${m.entri}</td><td class="n">${m.item}</td></tr>`).join('') +
-    `</tbody></table><p class="kecil">Item terisi: ${h.item_terisi} dari ${h.item_total}.</p>`;
-  b += '<h3>3.1 Hasil per indikator</h3>';
-  h.indikator.forEach(ind => {
-    b += `<h3>${esc(ind.kode)}. ${esc(ind.nama)}</h3><table><thead><tr><th>Parameter</th><th class="n">Nilai maks</th><th class="n">Nilai capaian</th><th class="n">%</th></tr></thead><tbody>` +
-      ind.sub.map(s => `<tr><td>${esc(s.nama)}</td><td class="n">${lf(s.bobot)}</td><td class="n">${lf(s.skor)}</td><td class="n">${s.bobot ? lpct(s.skor / s.bobot) : '–'}</td></tr>`).join('') +
-      `<tr><th>Indikator ${esc(ind.kode)}</th><th class="n">${lf(ind.bobot)}</th><th class="n">${lf(ind.skor)}</th><th class="n">${lpct(ind.persen)} · <span class="kat">${esc(ind.kategori || 'Belum ada data')}</span></th></tr></tbody></table>`;
-    b += `<p><strong>Catatan per item pengukuran</strong> <span class="kecil">(nilai tiap metode; "Dipakai" = nilai terendah)</span></p><table><thead><tr><th style="width:55%">Item pengukuran</th>${urut.map(k => `<th class="n">${k}</th>`).join('')}<th class="n">Dipakai</th></tr></thead><tbody>` +
-      ind.sub.map(s => `<tr><th colspan="9">${esc(s.nama)}</th></tr>` + s.items.map(it => `<tr><td><strong>${esc(it.kode)}</strong> ${esc(it.item)}</td>${urut.map(k => `<td class="n">${it.nilai[k] !== undefined ? lf(it.nilai[k]) : ''}</td>`).join('')}<td class="n"><strong>${it.x == null ? '–' : lf(it.x)}</strong></td></tr>`).join('')).join('') + '</tbody></table>';
-    b += `<p><strong>Kesimpulan.</strong> ${lnl(v['kes' + ind.kode] || lapKesimpulan(ind))}</p>`;
+  // ---- 3. ringkasan dan hasil
+  const rincian = String(v.rincian || '').trim() ? v.rincian.split('\n').map(s => s.trim()).filter(Boolean) : lapRincian(d, x);
+  const dipakai = (d.per_metode || []).filter(m => m.entri).map(m => String(METODE_LABEL_LAP[m.sheet] || m.sheet).toLowerCase());
+  b += `<h2 class="pb">3. Ringkasan Laporan Penilaian Tingkat Pencapaian Kinerja Keselamatan Pertambangan</h2>
+    <p>Proses pengambilan data penilaian tingkat pencapaian kinerja keselamatan pertambangan di ${esc(singkat)} telah mengikuti kaidah yang tertuang dalam Kepdirjen Minerba Nomor 10.K/MB.01/DJB.T/2023. Data dikumpulkan melalui ${esc(lapGabung(dipakai).replace(' & ', ' dan ')) || 'metode yang ditetapkan'} dengan rincian sebagai berikut:</p>
+    ${rincian.length ? `<ul class="ds">${rincian.map(s => `<li>${esc(tx(s))}</li>`).join('')}</ul>` : '<p class="mrg">(Belum ada data yang dikumpulkan.)</p>'}
+    <h3>3.1 Hasil Penilaian Tingkat Pencapaian Kinerja Keselamatan Pertambangan</h3>
+    <p>Hasil Penilaian Tingkat Pencapaian Kinerja Keselamatan Pertambangan yang dilaksanakan terhadap ${esc(singkat)}${v.mulai ? ` adalah sejak tanggal ${esc(v.mulai)}` : ''}, dengan memperoleh informasi berikut :</p>`;
+  h.indikator.forEach((ind, ix) => {
+    const no = ix + 1;
+    b += `<h4>3.1.${no} ${esc(ind.nama)}</h4><table><thead><tr><th style="width:7%">No</th><th>Parameter</th><th style="width:12%">Nilai Maksimum</th><th style="width:14%">Nilai Capaian</th><th style="width:14%">Kategori Pencapaian</th></tr></thead><tbody>
+      <tr><th class="n">${no}</th><th style="text-align:left">${esc(ind.nama)}</th><th class="n">${lf(ind.bobot)}</th><th class="n">${lf(ind.skor)}<br>${lpct(ind.persen)}</th><th class="n" rowspan="${ind.sub.length + 1}">${esc(ind.kategori || 'Belum ada data')}</th></tr>` +
+      ind.sub.map(s => `<tr><td class="n">${esc(subKode(s))}</td><td>${esc(s.nama)}</td><td class="n">${lf(s.bobot)}</td><td class="n">${lf(s.skor)}</td></tr>`).join('') + '</tbody></table>';
+    // catatan per item: baris program (temuan + opsi), lalu item < 4 tanpa program
+    const grup = ind.sub.map(s => {
+      const rows = [];
+      s.items.forEach(it => {
+        const ps = progPer[String(it.kode)] || [];
+        ps.forEach(p => rows.push({ kode: it.kode, temuan: belum(p.temuan) ? '' : p.temuan, reff: String(p.reff || '').trim() || reffAuto(it), opsi: belum(p.opsi_program) ? '' : p.opsi_program, x: it.x }));
+        if (!ps.length && (it.x == null || it.x < 4)) rows.push({ kode: it.kode, temuan: '', reff: reffAuto(it), opsi: '', x: it.x, tanpa: true });
+      });
+      return { s, rows };
+    }).filter(g => g.rows.length);
+    const kes = String(v['kes' + ind.kode] || '').trim() ? tx(v['kes' + ind.kode]) : lapKesimpulan(ind);
+    b += `<p>${lnl(kes)}${grup.length ? ` Beberapa catatan pada indikator ${esc(ind.nama)} adalah:` : ''}</p>`;
+    if (grup.length) b += `<table><thead><tr><th style="width:22%">Parameter</th><th style="width:36%">Catatan per Item Pengukuran</th><th>Opsi Program</th></tr></thead><tbody>` +
+      grup.map(g => g.rows.map((r, i) => `<tr>${i === 0 ? `<td rowspan="${g.rows.length}">${esc(subKode(g.s))} ${esc(g.s.nama)}</td>` : ''}<td><strong>${esc(r.kode)}</strong> ${r.temuan ? lnl(tx(r.temuan)) : `<span class="mrg">Nilai ${r.x == null ? 'belum ada' : lf(r.x)}. Catatan belum diisi di menu Program Peningkatan.</span>`}${r.reff ? `<br>Reff: ${esc(r.reff)}` : ''}</td><td>${r.opsi ? lnl(tx(r.opsi)) : ''}</td></tr>`).join('')).join('') + '</tbody></table>';
   });
-  b += `<h3 class="pb">3.2 Tingkat pencapaian total</h3><table><thead><tr><th>Indikator</th><th class="n">Nilai maks</th><th class="n">Nilai capaian</th><th class="n">%</th><th>Kategori</th></tr></thead><tbody>` +
-    h.indikator.map(i => `<tr><td>${esc(i.kode)}. ${esc(i.pendek)}</td><td class="n">${lf(i.bobot)}</td><td class="n">${lf(i.skor)}</td><td class="n">${lpct(i.persen)}</td><td>${esc(i.kategori || '–')}</td></tr>`).join('') +
-    `<tr><th>Total</th><th class="n">1,00</th><th class="n">${lf(h.total)}</th><th class="n">${lpct(h.total)}</th><th>${esc(h.kategori || 'Belum ada data')}</th></tr></tbody></table>
-    <p>Skor total ${lf(h.total)} berada pada kategori <strong>${esc(h.kategori || '–')}</strong> (ambang total: Dasar &lt; 0,50; Reaktif 0,50–&lt;0,70; Terencana 0,70–&lt;0,80; Proaktif 0,80–&lt;0,90; Resilient ≥ 0,90).</p>` +
+  b += `<h3>3.2 Tingkat Pencapaian Kinerja Keselamatan Pertambangan</h3>
+    <p>Selanjutnya, berdasarkan Petunjuk Teknis Penilaian Tingkat Pencapaian Kinerja Keselamatan Pertambangan, maka nilai capaian ${esc(singkat)} adalah ${lf(h.total)} dan termasuk dalam Tingkat Pencapaian Kinerja "${esc(h.kategori || 'Belum ada data')}".</p>
+    <table><thead><tr><th>No</th><th>Indikator</th><th>Nilai Maksimum</th><th>Nilai Capaian</th><th>Kategori Pencapaian</th></tr></thead><tbody>` +
+    h.indikator.map((i, ix) => `<tr><td class="n">${ix + 1}</td><td>${esc(i.nama)}</td><td class="n">${lf(i.bobot)}</td><td class="n">${lf(i.skor)} (${lpct(i.persen)})</td><td class="n">${esc(i.kategori || '–')}</td></tr>`).join('') +
+    `<tr><th></th><th style="text-align:left">Total</th><th class="n">1,00</th><th class="n">${lf(h.total)}</th><th class="n">${esc(h.kategori || '–')}</th></tr></tbody></table>` +
     (h.wajib_ulang ? `<p><strong>Penilaian ulang wajib dilakukan tahun berikutnya</strong> (Kepdirjen C.8–C.11) karena: ${esc(h.alasan.join('; '))}. Penilaian ulang untuk seluruh indikator paling lama 3 tahun sejak penilaian terakhir.</p>` : '');
 
-  // ---- lampiran
-  b += `<h2 class="pb">4. Lampiran</h2><p class="kecil">Resume nilai tiap item ada pada bagian 3.1 (Catatan per item pengukuran).</p>`;
-  const progPer = {}; prog.forEach(p => { (progPer[String(p.kode_item)] = progPer[String(p.kode_item)] || []).push(p); });
-  const nilaiItem = {}; h.indikator.forEach(i => i.sub.forEach(s => s.items.forEach(it => { nilaiItem[String(it.kode)] = it.x; })));
-  const itx = (k) => `${esc(k)} (${nilaiItem[k] == null ? '–' : lf(nilaiItem[k], 1)})`;
-  const ket = (p) => [p.pic ? 'PIC: ' + p.pic : '', p.due_date ? 'Tenggat: ' + p.due_date : '', p.status || '', p.keterangan || ''].filter(Boolean).map(esc).join('<br>');
-  const opsi = (p) => String(p.opsi_program || '') === '(belum diisi)' ? '' : lnl(p.opsi_program || '');
-  const barisA = [];
-  h.indikator.forEach(i => i.sub.forEach(s => {
-    const kodeSub = s.items.map(it => String(it.kode)), sk = s.bobot ? s.skor / s.bobot : 0;
-    const progSub = []; kodeSub.forEach(k => (progPer[k] || []).forEach(p => progSub.push(p)));
-    const tanpa = s.items.filter(it => (it.x == null || it.x < 4) && !progPer[String(it.kode)]);
-    progSub.forEach(p => barisA.push(`<tr><td>${esc(i.kode)}</td><td>${esc(s.nama)}</td><td class="n">${lpct(sk)}</td><td>${itx(String(p.kode_item))}</td><td>${opsi(p)}</td><td>${esc(p.durasi || '')}</td><td>${lnl(p.sasaran || '')}</td><td>${p.target_nilai !== '' && p.target_nilai != null ? lf(Number(p.target_nilai), 1) : ''}</td><td class="kecil">${ket(p)}</td></tr>`));
-    if (tanpa.length) barisA.push(`<tr><td>${esc(i.kode)}</td><td>${esc(s.nama)}</td><td class="n">${lpct(sk)}</td><td>${tanpa.map(it => itx(String(it.kode))).join(', ')}</td><td></td><td></td><td></td><td></td><td></td></tr>`);
-  }));
-  b += `<h3 class="pb">Lampiran A. Rekomendasi program untuk RKAB</h3><p class="kecil">Dasar: Kepdirjen bagian G. Program yang disahkan Komite Keselamatan Pertambangan wajib dimuat di RKAB K3 tahun berikutnya dengan target peningkatan nilai dalam 1 tahun. Baris program diambil dari menu Program Peningkatan; item dengan nilai di bawah 4 (Proaktif) yang belum punya program ditampilkan dengan kolom program kosong.</p>
-  <table><thead><tr><th>Indikator</th><th>Parameter</th><th class="n">Nilai capaian</th><th>Item pengukuran terkait</th><th>Opsi program peningkatan</th><th>Durasi</th><th>Sasaran</th><th>Target nilai</th><th>Ket.</th></tr></thead><tbody>` +
-    (barisA.join('') || '<tr><td colspan="9">Semua item bernilai 4 atau lebih dan belum ada program.</td></tr>') + '</tbody></table>';
+  // ---- 4. lampiran dan pengesahan
+  const t = (n, judul, jab) => `<div><div>${judul}</div><div class="sp"></div><div><strong>${esc(cfg['ttd' + n + '_nama'] || '................................')}</strong></div><div>${esc(cfg['ttd' + n + '_jabatan'] || jab)}</div></div>`;
+  b += `<h2>4. Lampiran – Lampiran</h2><ol><li>Formulir Indikator, Parameter dan Item Pengukuran</li><li>Resume dan Hasil Pengukuran</li><li>Rekomendasi Program Peningkatan Kinerja untuk RKAB.</li></ol>
+    ${par(v.penutup)}<p style="text-align:right;margin-top:18px">${esc(v.kota || '..........')}, ${esc(v.tgl || '..........')}</p>
+    <div class="ttd">${t(1, 'Dibuat Oleh,', 'Lead Assessor')}${t(2, 'Diketahui Oleh,', '')}${t(3, 'Disetujui Oleh,', '')}</div>`;
 
-  // ---- penutup
-  const t = (n, judul) => `<div><div>${judul}</div><div class="sp"></div><div><strong><u>${esc(cfg['ttd' + n + '_nama'] || '................................')}</u></strong></div><div>${esc(cfg['ttd' + n + '_jabatan'] || '')}</div></div>`;
-  b += `<h2 class="pb">5. Penutup</h2><p>${lnl(v.penutup !== undefined ? v.penutup : LAP_DEF.penutup)}</p>
-    <p style="text-align:right">${esc(v.kota || '..........')}, ${esc(v.tgl || '..........')}</p>
-    <div class="ttd">${t(1, 'Dibuat oleh,<br>Lead Assessor')}${t(2, 'Diketahui oleh,')}${t(3, 'Disetujui oleh,')}</div>
-    <div class="foot">${esc(hc.kalimat)}</div>`;
+  // Lampiran 1: formulir item
+  b += `<h3 class="pb">Lampiran 1. Formulir Indikator, Parameter dan Item Pengukuran</h3><table><thead><tr><th style="width:9%">Kode</th><th>Indikator / Parameter / Item Pengukuran</th><th style="width:26%">Metode dan Alat Ukur</th></tr></thead><tbody>` +
+    h.indikator.map((i, ix) => `<tr><th class="n">${ix + 1}</th><th colspan="2" style="text-align:left">${esc(i.nama)} (bobot ${lf(i.bobot)})</th></tr>` + i.sub.map(s => `<tr><td class="n"><strong>${esc(subKode(s))}</strong></td><td colspan="2"><strong>${esc(s.nama)}</strong> (bobot ${lf(s.bobot)})</td></tr>` +
+      s.items.map(it => `<tr><td class="n">${esc(it.kode)}</td><td>${esc(it.item)}</td><td>${esc((it.metode || []).map(k => LAP_METODE[k] || k).join(', '))}</td></tr>`).join('')).join('')).join('') + '</tbody></table>';
+  // Lampiran 2: resume nilai per metode
+  b += `<h3 class="pb">Lampiran 2. Resume dan Hasil Pengukuran</h3><p class="kecil">Nilai tiap metode per item (skala 1–5). "Nilai" = nilai terendah di antara metode yang menilai item. Nilai sub-parameter = jumlah nilai item ÷ (jumlah item × 5) × bobot.</p>` +
+    h.indikator.map((ind, ix) => `<table><thead><tr><th style="width:44%">${ix + 1}. ${esc(ind.nama)}</th>${LAP_URUT.map(k => `<th class="n">${k}</th>`).join('')}<th class="n">Nilai</th></tr></thead><tbody>` +
+      ind.sub.map(s => `<tr><th colspan="9" style="text-align:left">${esc(subKode(s))} ${esc(s.nama)} · bobot ${lf(s.bobot)} · capaian ${lf(s.skor, 4)}</th></tr>` + s.items.map(it => `<tr><td><strong>${esc(it.kode)}</strong> ${esc(it.item)}</td>${LAP_URUT.map(k => `<td class="n">${it.nilai[k] !== undefined ? lf(it.nilai[k]) : ''}</td>`).join('')}<td class="n"><strong>${it.x == null ? '–' : lf(it.x)}</strong></td></tr>`).join('')).join('') +
+      `<tr><th style="text-align:left">Nilai indikator</th><th colspan="8" class="n">${lf(ind.skor, 4)} dari ${lf(ind.bobot)} (${lpct(ind.persen)}) · ${esc(ind.kategori || '–')}</th></tr></tbody></table>`).join('');
+  // Lampiran 3: rekomendasi program RKAB
+  const nilaiTeks = (k) => `${esc(k)} (${itemPer[k] && itemPer[k].x != null ? lf(itemPer[k].x, 1) : '–'})`;
+  const ket = (p) => [p.pic ? 'PIC: ' + p.pic : '', p.due_date ? 'Tenggat: ' + p.due_date : '', p.status || '', p.keterangan || ''].filter(Boolean).map(esc).join('<br>');
+  const barisA = [];
+  h.indikator.forEach((i, ix) => i.sub.forEach(s => {
+    const sk = s.bobot ? s.skor / s.bobot : 0;
+    const progSub = []; s.items.forEach(it => (progPer[String(it.kode)] || []).forEach(p => progSub.push(p)));
+    const tanpa = s.items.filter(it => (it.x == null || it.x < 4) && !progPer[String(it.kode)]);
+    progSub.forEach(p => barisA.push(`<tr><td class="n">${ix + 1}</td><td>${esc(subKode(s))} ${esc(s.nama)}</td><td class="n">${lpct(sk)}</td><td>${nilaiTeks(String(p.kode_item))}</td><td>${belum(p.opsi_program) ? '' : lnl(tx(p.opsi_program))}</td><td>${esc(p.durasi || '')}</td><td>${lnl(p.sasaran || '')}</td><td class="n">${p.target_nilai !== '' && p.target_nilai != null ? lf(Number(p.target_nilai), 1) : ''}</td><td class="kecil">${ket(p)}</td></tr>`));
+    if (tanpa.length) barisA.push(`<tr><td class="n">${ix + 1}</td><td>${esc(subKode(s))} ${esc(s.nama)}</td><td class="n">${lpct(sk)}</td><td>${tanpa.map(it => nilaiTeks(String(it.kode))).join(', ')}</td><td></td><td></td><td></td><td></td><td></td></tr>`);
+  }));
+  b += `<h3 class="pb">Lampiran 3. Rekomendasi Program Peningkatan Kinerja untuk RKAB</h3><p class="kecil">Dasar: Kepdirjen bagian G. Program yang disahkan Komite Keselamatan Pertambangan wajib dimuat di RKAB K3 tahun berikutnya dengan target peningkatan nilai dalam 1 tahun. Baris program diambil dari menu Program Peningkatan; item dengan nilai di bawah 4 (Proaktif) yang belum punya program ditampilkan dengan kolom program kosong.</p>
+  <table><thead><tr><th>Indikator</th><th>Parameter</th><th>Nilai Capaian</th><th>Item Pengukuran Terkait</th><th>Opsi Program Peningkatan</th><th>Durasi</th><th>Sasaran</th><th>Target Nilai</th><th>Ket.</th></tr></thead><tbody>` +
+    (barisA.join('') || '<tr><td colspan="9">Semua item bernilai 4 atau lebih dan belum ada program.</td></tr>') + '</tbody></table>';
+  b += `<div class="foot">${esc(hc.kalimat)}</div>`;
   return `<!doctype html><html lang="id"><head><meta charset="utf-8"><title>Laporan Penilaian ${esc(per.nama || '')}</title><style>${css}</style></head><body>${b}</body></html>`;
 }
 
