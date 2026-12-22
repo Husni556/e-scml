@@ -294,7 +294,7 @@ function logout(silent) {
   if (!silent) toast('Anda sudah keluar.');
 }
 
-const APP_VER = typeof APP_VERSION === 'string' ? APP_VERSION : '1.12.0';
+const APP_VER = typeof APP_VERSION === 'string' ? APP_VERSION : '1.12.1';
 const HC_DEFAULT = { pembuat: 'Husni Syahuri', tahun: '2026', kontak: 'husni.mpenk@gmail.com' };
 
 function hakCipta() {
@@ -382,7 +382,7 @@ function navigate(id) {
 function refName(type, v) {
   if (v === undefined || v === null || v === '') return '';
   if (type === 'periode') { const p = S.boot.periode.find(x => String(x.periode_id) === String(v)); return p ? `${p.nama} (${p.tahun})` : v; }
-  if (type === 'item') { const i = S.boot.item.find(x => String(x.kode) === String(v)); return i ? `${i.kode} ${i.sub_parameter || ''}`.trim() : v; }
+  if (type === 'item') { const i = S.boot.item.find(x => String(x.kode) === String(v)); return i ? `${i.kode} ${i.item || i.sub_parameter || ''}`.trim() : v; }   // nama ITEM (bukan sub-parameter)
   if (type === 'responden') { const r = S.boot.responden.find(x => String(x.responden_id) === String(v)); return r ? r.nama : v; }
   if (type === 'unit') { const u = S.boot.unit.find(x => String(x.unit_id) === String(v)); return u ? u.nama : v; }
   return v;
