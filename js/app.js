@@ -7,7 +7,7 @@
 // ---------- Konstanta (cermin aturan server; server tetap penentu) ----------
 const WRITE = {
   admin: ['*'],
-  tim_penilai: ['Periode', 'Wawancara', 'Observasi', 'FGD_Skor', 'Tinjauan_Dokumen', 'Pengujian', 'Analisis', 'Kuesioner', 'Catatan', 'Program'],
+  tim_penilai: ['Periode', 'Wawancara', 'Observasi', 'FGD_Skor', 'Tinjauan_Dokumen', 'Pengujian', 'Analisis', 'Kuesioner', 'Catatan', 'Program', 'Panduan_Ubah'],
   observer: ['Observasi', 'Catatan'],
   pewawancara: ['Wawancara', 'Catatan'],
   fasilitator: ['FGD_Skor', 'Catatan'],
@@ -294,7 +294,7 @@ function logout(silent) {
   if (!silent) toast('Anda sudah keluar.');
 }
 
-const APP_VER = typeof APP_VERSION === 'string' ? APP_VERSION : '1.12.1';
+const APP_VER = typeof APP_VERSION === 'string' ? APP_VERSION : '1.13.0';
 const HC_DEFAULT = { pembuat: 'Husni Syahuri', tahun: '2026', kontak: 'husni.mpenk@gmail.com' };
 
 function hakCipta() {
@@ -998,13 +998,57 @@ function kelFilterPasang(sheet) {
 function loadPanduan() {
   if (S.panduan) return Promise.resolve(S.panduan);
   if (!S.panduanP) {
-    S.panduanP = fetch('data/panduan.json').then(r => r.json()).then(j => { S.panduan = j; return j; })
+    S.panduanP = fetch('data/panduan.json').then(r => r.json()).then(async j => {
+      // Gabungkan ubahan dari sheet Panduan_Ubah (dibuat dari tombol Ubah di blok panduan). Gagal memuat = pakai bawaan.
+      j._asli = {};
+      try { (await call('list', { sheet: 'Panduan_Ubah' }) || []).forEach(r => panduanTimpa(j, r.metode, r.kode_item, r.bagian, r.nilai)); } catch (e) { /* tanpa sinyal: bawaan */ }
+      S.panduan = j; return j;
+    })
       .catch(() => { S.panduanP = null; return null; });
   }
   return S.panduanP;
 }
 
 const nl2br = (t) => esc(t).replace(/\n/g, '<br>');
+
+// ---------- Ubah teks panduan langsung dari aplikasi ----------
+function panduanTimpa(P, metode, kode, bagian, nilai) {
+  if (!P || !P.metode) return;
+  const m = P.metode[metode] = P.metode[metode] || {}, d = m[kode] = m[kode] || {}, key = metode + '|' + kode + '|' + bagian;
+  if (!(key in P._asli)) P._asli[key] = d[bagian] || '';
+  d[bagian] = String(nilai || '').trim() ? String(nilai) : P._asli[key];
+}
+const pgBisaUbah = () => typeof canWrite === 'function' && canWrite('Panduan_Ubah');
+function pgBlok(metode, kode, bagian, label, teks) {
+  const ubah = pgBisaUbah(), P = S.panduan || {}, key = metode + '|' + kode + '|' + bagian;
+  const diubah = P._asli && key in P._asli && P._asli[key] !== teks;
+  if (!teks && !ubah) return '';
+  return `<div class="pg-blok" data-pgx-m="${esc(metode)}" data-pgx-k="${esc(kode)}" data-pgx-b="${bagian}"><div class="pgx-head"><strong>${esc(label)}</strong>${diubah ? '<span class="muted small">diubah</span>' : ''}${ubah ? `<button type="button" class="btn ghost sm pgx-ubah">${teks ? 'Ubah' : 'Tambah'}</button>` : ''}</div><div class="pgx-isi">${teks ? nl2br(teks) : '<span class="muted small">Belum ada.</span>'}</div></div>`;
+}
+document.addEventListener('click', async (e) => {
+  const blok = e.target.closest('.pg-blok[data-pgx-m]'); if (!blok) return;
+  const m = blok.dataset.pgxM, k = blok.dataset.pgxK, b = blok.dataset.pgxB, P = S.panduan;
+  const isi = blok.querySelector('.pgx-isi'), cur = ((P.metode[m] || {})[k] || {})[b] || '';
+  if (e.target.closest('.pgx-ubah')) {
+    e.preventDefault(); e.stopPropagation();
+    const key = m + '|' + k + '|' + b, asli = P._asli && key in P._asli ? P._asli[key] : cur;
+    isi.innerHTML = `<textarea class="pgx-ta" rows="${Math.min(10, Math.max(3, cur.split('\n').length + 1))}" maxlength="3000">${esc(cur)}</textarea>
+      <div class="toolbar"><button type="button" class="btn sm pgx-simpan">Simpan</button><button type="button" class="btn ghost sm pgx-batal">Batal</button>${asli !== cur ? '<button type="button" class="btn ghost sm pgx-asli">Kembalikan teks bawaan</button>' : ''}<span class="muted small">Berlaku untuk semua pengguna. Satu baris per poin.</span></div>`;
+    blok.querySelector('.pgx-ubah').hidden = true; isi.querySelector('textarea').focus(); return;
+  }
+  const simpan = e.target.closest('.pgx-simpan'), asli = e.target.closest('.pgx-asli');
+  if (e.target.closest('.pgx-batal')) { e.preventDefault(); e.stopPropagation(); blok.outerHTML = pgBlok(m, k, b, blok.querySelector('strong').textContent, cur); return; }
+  if (!simpan && !asli) return;
+  e.preventDefault(); e.stopPropagation();
+  const nilai = asli ? '' : blok.querySelector('.pgx-ta').value.replace(/\s+$/, '');
+  (simpan || asli).disabled = true;
+  const r = await api('save', { sheet: 'Panduan_Ubah', row: { id: m + '_' + k + '_' + b, metode: m, kode_item: k, bagian: b, nilai } });
+  if (!r.success) { toast(r.net ? 'Mengubah panduan butuh sinyal.' : r.message, 'error'); (simpan || asli).disabled = false; return; }
+  panduanTimpa(P, m, k, b, nilai);
+  const baru = ((P.metode[m] || {})[k] || {})[b] || '';
+  document.querySelectorAll(`.pg-blok[data-pgx-m="${CSS.escape(m)}"][data-pgx-k="${CSS.escape(k)}"][data-pgx-b="${b}"]`).forEach(x => { x.outerHTML = pgBlok(m, k, b, x.querySelector('strong').textContent, baru); });
+  toast(asli ? 'Teks bawaan dipakai lagi.' : 'Panduan disimpan.');
+}, true);
 
 function panduanHtml(metode, kode, opts) {
   opts = opts || {};
@@ -1015,9 +1059,9 @@ function panduanHtml(metode, kode, opts) {
   const it = S.boot.item.find(x => String(x.kode) === String(kode));
   let h = `<div class="pg-card"><p class="pg-judul">${esc(kode)} · ${esc(it ? it.item : '')}</p>`;
   if (!m) h += '<p class="muted small">Item ini tidak punya panduan khusus untuk metode ini. Rubrik di bawah tetap berlaku.</p>';
-  if (m && m.sample) h += `<div class="pg-blok"><strong>${esc(SAMPLE_LABEL[metode] || 'Sample')}</strong><div>${nl2br(m.sample)}</div></div>`;
+  h += pgBlok(metode, kode, 'sample', SAMPLE_LABEL[metode] || 'Sample', m && m.sample ? m.sample : '');
   if (m && m.kelompok && m.kelompok.length) h += `<div class="pg-blok"><strong>Kelompok FGD yang menilai item ini</strong><div>${m.kelompok.map(k => `<span class="chip">${esc(k)}</span>`).join(' ')}</div></div>`;
-  if (m && m.acuan) h += `<div class="pg-blok"><strong>${esc(ACUAN_LABEL[metode] || 'Acuan')}</strong><div>${nl2br(m.acuan)}</div></div>`;
+  if ((m && m.acuan) || ACUAN_LABEL[metode]) h += pgBlok(metode, kode, 'acuan', ACUAN_LABEL[metode] || 'Acuan', m && m.acuan ? m.acuan : '');
   if (rub) {
     const klik = !!opts.klik;
     if (klik) h += '<p class="muted small rb-petunjuk">Ketuk satu baris untuk memilih skornya. Ketuk lagi untuk mengosongkan.</p>';
@@ -1112,6 +1156,7 @@ async function belumDinilaiPasang(sheet) {
     const ok = semua.filter(o => !o.v || tampilSemua || !sudah.has(o.v) || o.v === cur);
     itemEl.innerHTML = ok.map(o => `<option value="${esc(o.v)}"${o.v === cur ? ' selected' : ''}>${esc(o.t)}${o.v && sudah.has(o.v) ? ' · sudah dinilai' : ''}</option>`).join('');
     const belum = semua.filter(o => o.v && !sudah.has(o.v)).length;
+    if (per && !tampilSemua && !ok.some(o => o.v)) itemEl.innerHTML = '<option value="">— semua item sudah dinilai (centang di bawah, atau pakai Ubah di tabel) —</option>';
     $('#bd-info').textContent = per ? `(${belum} belum dinilai, ${sudah.size} sudah)` : '(pilih periode dulu)';
     if (itemEl.value !== cur) itemEl.dispatchEvent(new Event('change'));
   };

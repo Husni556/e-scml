@@ -390,3 +390,8 @@ td .lp-chip { margin: 2px 2px 2px 0; }
 /* v1.10.1 saring item belum dinilai */
 .tick-kecil { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 0.9em; margin: -4px 0 10px; }
 .tick-kecil input { width: auto; }
+
+/* v1.13.0 ubah panduan */
+.pgx-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.pgx-head .pgx-ubah { margin-left: auto; }
+.pgx-ta { width: 100%; font: inherit; margin-top: 6px; }
