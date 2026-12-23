@@ -294,7 +294,7 @@ function logout(silent) {
   if (!silent) toast('Anda sudah keluar.');
 }
 
-const APP_VER = typeof APP_VERSION === 'string' ? APP_VERSION : '1.13.0';
+const APP_VER = typeof APP_VERSION === 'string' ? APP_VERSION : '1.14.0';
 const HC_DEFAULT = { pembuat: 'Husni Syahuri', tahun: '2026', kontak: 'husni.mpenk@gmail.com' };
 
 function hakCipta() {
@@ -840,7 +840,7 @@ function openForm(sheet, row, pre) {
   const first = form.querySelector('input,select,textarea');
   if (first && !first.readOnly) first.focus();
   kelFilterPasang(sheet);
-  if (!isEdit && SKOR_LANGSUNG.includes(sheet)) belumDinilaiPasang(sheet);
+  if (!isEdit && (SKOR_LANGSUNG.includes(sheet) || UNIT_SHEET[sheet])) belumDinilaiPasang(sheet);
   // Rubrik dan acuan pertanyaan tampil begitu item dipilih
   const itemEl = document.getElementById('fld-kode_item');
   if (itemEl && SHEET_METODE[sheet]) {
@@ -979,17 +979,14 @@ function kelFilterPasang(sheet) {
     KELOMPOK.map(k => `<option value="${esc(k)}">${esc(k)}</option>`).join('') + '</select><small class="muted fld-h" id="kel-info"></small>';
   label.parentElement.insertBefore(box, label);
   const sel = box.querySelector('select'), info = box.querySelector('#kel-info');
-  const semua = Array.from(itemEl.options).map(o => ({ v: o.value, t: o.textContent }));
+  itemSaringInit(itemEl);
+  const lolos = (v) => { const k = sel.value; if (!k) return true; const g = kelompokItem(metode, v); return !g || g.includes(k); };
+  itemEl._pred.kel = lolos;
   const terapkan = () => {
-    const k = sel.value, cur = itemEl.value;
-    const ok = semua.filter(o => {
-      if (!o.v || !k || o.v === cur) return true;
-      const g = kelompokItem(metode, o.v); return !g || g.includes(k);
-    });
-    itemEl.innerHTML = ok.map(o => `<option value="${esc(o.v)}"${o.v === cur ? ' selected' : ''}>${esc(o.t)}</option>`).join('');
-    info.textContent = k ? `${ok.filter(o => o.v).length} item untuk ${k}.` : '';
-    const kg = document.getElementById('fld-kelompok'); if (kg && k && metode === 'FGD' && !kg.value) kg.value = k;
-    if (itemEl.value !== cur) itemEl.dispatchEvent(new Event('change'));
+    const k = sel.value;
+    info.textContent = k ? `${itemEl._semua.filter(o => o.v && lolos(o.v)).length} item untuk ${k}.` : '';
+    const kg = document.getElementById('fld-kelompok'); if (kg && k && metode === 'FGD' && !kg.value) { kg.value = k; kg.dispatchEvent(new Event('change')); }
+    itemSaringTerapkan(itemEl);
   };
   sel.addEventListener('change', () => { S.kelFilter = sel.value; terapkan(); });
   loadPanduan().then(() => { if (S.kelFilter && !S.editRow) { sel.value = S.kelFilter; terapkan(); } });
@@ -1139,28 +1136,55 @@ async function openPanduan(sheet) {
 
 
 
-// Tinjauan Dokumen dan Analisis: daftar item di form tambah hanya berisi item yang BELUM dinilai pada periode terpilih.
-// Item yang sudah dinilai diubah lewat tombol Ubah pada barisnya; centang di bawah daftar menampilkan semuanya lagi.
-function kodeDinilai(sheet, per) {
-  return new Set((S.cache[sheet] || []).filter(r => String(r.periode_id) === String(per) && r.skor !== '' && r.skor != null).map(r => String(r.kode_item)));
+// Saringan bersama untuk daftar item di form: beberapa saringan (kelompok responden, belum dinilai) digabung,
+// semuanya dihitung dari daftar item asli agar tidak saling menimpa.
+function itemSaringInit(itemEl) {
+  if (itemEl._semua) return;
+  itemEl._semua = Array.from(itemEl.options).map(o => ({ v: o.value, t: o.textContent }));
+  itemEl._pred = {}; itemEl._tanda = new Set(); itemEl._kosong = '';
+}
+function itemSaringTerapkan(itemEl) {
+  const cur = itemEl.value, pred = Object.values(itemEl._pred);
+  const ok = itemEl._semua.filter(o => !o.v || o.v === cur || pred.every(p => p(o.v)));
+  itemEl.innerHTML = ok.map(o => `<option value="${esc(o.v)}"${o.v === cur ? ' selected' : ''}>${esc(o.t)}${o.v && itemEl._tanda.has(o.v) ? ' · sudah dinilai' : ''}</option>`).join('');
+  if (itemEl._kosong && !ok.some(o => o.v)) itemEl.innerHTML = `<option value="">${esc(itemEl._kosong)}</option>`;
+  if (itemEl.value !== cur) itemEl.dispatchEvent(new Event('change'));
+}
+
+// "Sudah dinilai": TD dan Analisis per periode; Wawancara per narasumber, FGD per grup (kelompok + sesi), Observasi per area.
+const UNIT_SHEET = { Wawancara: { f: ['responden_id'], nama: 'narasumber' }, FGD_Skor: { f: ['kelompok', 'sesi'], nama: 'grup' }, Observasi: { f: ['area'], nama: 'area' } };
+function unitKunci(sheet, r) {
+  if (sheet === 'Wawancara') return String(r.responden_id || '').trim().toLowerCase();
+  if (sheet === 'FGD_Skor') return String(r.sesi || '').trim() ? String(r.kelompok || '-') + '|' + String(r.sesi).trim().toLowerCase() : '';
+  if (sheet === 'Observasi') return String(r.area || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  return '_';
+}
+function kodeDinilai(sheet, per, unit) {
+  return new Set((S.cache[sheet] || []).filter(r => String(r.periode_id) === String(per) && r.skor !== '' && r.skor != null && (unit === undefined || unitKunci(sheet, r) === unit)).map(r => String(r.kode_item)));
 }
 async function belumDinilaiPasang(sheet) {
   const itemEl = document.getElementById('fld-kode_item'), perEl = document.getElementById('fld-periode_id'); if (!itemEl || !perEl) return;
-  const semua = Array.from(itemEl.options).map(o => ({ v: o.value, t: o.textContent }));
+  itemSaringInit(itemEl);
+  const U = UNIT_SHEET[sheet];
   const box = document.createElement('label'); box.className = 'tick-kecil';
-  box.innerHTML = '<input type="checkbox" id="bd-semua"> <span>Tampilkan juga item yang sudah dinilai</span> <small class="muted" id="bd-info"></small>';
+  box.innerHTML = `<input type="checkbox" id="bd-semua"> <span>Tampilkan juga item yang sudah dinilai${U ? ' untuk ' + U.nama + ' ini' : ''}</span> <small class="muted" id="bd-info"></small>`;
   (itemEl.closest('label') || itemEl.parentElement).insertAdjacentElement('afterend', box);
   if (!S.cache[sheet]) { try { S.cache[sheet] = gabungAntre(sheet, await call('list', { sheet })); } catch (e) { $('#bd-info').textContent = '(daftar isian belum bisa dimuat)'; return; } }
+  const unitForm = () => { if (!U) return undefined; const r = {}; U.f.forEach(k => { const el = document.getElementById('fld-' + k); r[k] = el ? el.value : ''; }); return unitKunci(sheet, r); };
+  let sudah = new Set();
+  itemEl._pred.bd = (v) => $('#bd-semua') && $('#bd-semua').checked ? true : !sudah.has(v);
   const terapkan = () => {
-    const per = perEl.value, cur = itemEl.value, sudah = per ? kodeDinilai(sheet, per) : new Set(), tampilSemua = $('#bd-semua').checked;
-    const ok = semua.filter(o => !o.v || tampilSemua || !sudah.has(o.v) || o.v === cur);
-    itemEl.innerHTML = ok.map(o => `<option value="${esc(o.v)}"${o.v === cur ? ' selected' : ''}>${esc(o.t)}${o.v && sudah.has(o.v) ? ' · sudah dinilai' : ''}</option>`).join('');
-    const belum = semua.filter(o => o.v && !sudah.has(o.v)).length;
-    if (per && !tampilSemua && !ok.some(o => o.v)) itemEl.innerHTML = '<option value="">— semua item sudah dinilai (centang di bawah, atau pakai Ubah di tabel) —</option>';
-    $('#bd-info').textContent = per ? `(${belum} belum dinilai, ${sudah.size} sudah)` : '(pilih periode dulu)';
-    if (itemEl.value !== cur) itemEl.dispatchEvent(new Event('change'));
+    const per = perEl.value, unit = unitForm();
+    sudah = per && (!U || unit) ? kodeDinilai(sheet, per, unit) : new Set();
+    itemEl._tanda = sudah;
+    itemEl._kosong = per && (!U || unit) && !$('#bd-semua').checked ? `— semua item sudah dinilai${U ? ' untuk ' + U.nama + ' ini' : ''} (centang di bawah, atau pakai Ubah di tabel) —` : '';
+    const total = itemEl._semua.filter(o => o.v && Object.entries(itemEl._pred).every(([k, p]) => k === 'bd' || p(o.v))).length;
+    const nSudah = itemEl._semua.filter(o => o.v && sudah.has(o.v) && Object.entries(itemEl._pred).every(([k, p]) => k === 'bd' || p(o.v))).length;
+    $('#bd-info').textContent = !per ? '(pilih periode dulu)' : U && !unit ? `(pilih ${U.nama} dulu agar item yang sudah dinilai untuknya tersembunyi)` : `(${total - nSudah} belum dinilai, ${nSudah} sudah${U ? ' untuk ' + U.nama + ' ini' : ''})`;
+    itemSaringTerapkan(itemEl);
   };
   perEl.addEventListener('change', terapkan); $('#bd-semua').addEventListener('change', terapkan);
+  if (U) U.f.forEach(k => { const el = document.getElementById('fld-' + k); if (!el) return; el.addEventListener('change', terapkan); let t; el.addEventListener('input', () => { clearTimeout(t); t = setTimeout(terapkan, 300); }); });
   terapkan();
 }
 
