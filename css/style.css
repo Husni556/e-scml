@@ -406,3 +406,9 @@ td .lp-chip { margin: 2px 2px 2px 0; }
 .ww-bar i { display: block; height: 100%; background: #16a34a; }
 .ww-sisa { margin-top: .35rem; display: flex; flex-wrap: wrap; gap: 4px; max-width: 34rem; }
 .ww-det > summary { cursor: pointer; font-size: .85rem; color: var(--muted, #666); margin-bottom: .4rem; }
+/* Isian wawancara salah kelompok + pindah (v1.16.0) */
+.ww-warn { margin-top: .35rem; border: 0; background: #fde4e4; color: #9b1c1c; font: inherit; font-size: .78rem; font-weight: 600; padding: .15rem .5rem; border-radius: 8px; cursor: pointer; text-align: left; }
+.ww-warn-txt { color: #9b1c1c; font-size: .78rem; font-weight: 600; }
+.ww-salah-info { background: #fde4e4; color: #9b1c1c; padding: .5rem .75rem; border-radius: 10px; display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.ww-pindah { margin-bottom: .5rem; align-items: center; }
+.ww-pindah select { max-width: 22rem; }

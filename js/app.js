@@ -294,7 +294,7 @@ function logout(silent) {
   if (!silent) toast('Anda sudah keluar.');
 }
 
-const APP_VER = typeof APP_VERSION === 'string' ? APP_VERSION : '1.15.0';
+const APP_VER = typeof APP_VERSION === 'string' ? APP_VERSION : '1.16.0';
 const HC_DEFAULT = { pembuat: 'Husni Syahuri', tahun: '2026', kontak: 'husni.mpenk@gmail.com' };
 
 function hakCipta() {
@@ -642,37 +642,80 @@ function drawSkRows() {
 function wwTarget(kel) {
   return itemUntukSheet('Wawancara').filter(i => { const g = kelompokItem('WWC', i.kode); return !kel || !g || g.includes(kel); }).map(i => String(i.kode));
 }
+function wwSalah(r) {
+  const p = S.boot.responden.find(x => String(x.responden_id) === String(r.responden_id)); if (!p || !p.kelompok) return '';
+  const g = kelompokItem('WWC', r.kode_item); return g && !g.includes(p.kelompok) ? p.kelompok : '';
+}
+function wwBisaPindah() { return canWrite('Wawancara') && ['admin', 'tim_penilai'].includes(S.user.peran); }
 function wwProgres(rows, pid, writable, redraw) {
   const box = $('#ww-prog'); if (!box) return;
   if (!S.panduan) { box.innerHTML = '<p class="muted small">Memuat progres narasumber…</p>'; loadPanduan().then(() => { if (S.view === 'Wawancara') redraw(); }); return; }
   const resp = S.boot.responden.slice().sort((a, b) => String(a.nama).localeCompare(String(b.nama), undefined, { numeric: true }));
   if (!resp.length) { box.innerHTML = '<h3>Progres per narasumber</h3><p class="muted small">Belum ada narasumber. Tambahkan dulu di menu Responden (satu baris per orang yang diwawancarai).</p>'; return; }
-  let nSelesai = 0, nJalan = 0, nBelum = 0;
+  let nSelesai = 0, nJalan = 0, nBelum = 0, nSalahTot = 0;
   const nara = $('#f-nara') ? $('#f-nara').value : '';
   const tanpa = rows.filter(r => String(r.periode_id) === pid && !String(r.responden_id || '').trim()).length;
   const baris = resp.map(r => {
     const target = wwTarget(r.kelompok), sudah = kodeDinilai('Wawancara', pid, String(r.responden_id).trim().toLowerCase());
     const n = target.filter(k => sudah.has(k)).length, t = target.length, belum = target.filter(k => !sudah.has(k));
     const st = !sudah.size ? 'belum' : n >= t ? 'selesai' : 'jalan';
+    const salah = rows.filter(x => String(x.periode_id) === pid && String(x.responden_id) === String(r.responden_id) && wwSalah(x)).length; nSalahTot += salah;
     if (st === 'selesai') nSelesai++; else if (st === 'jalan') nJalan++; else nBelum++;
     const pct = t ? Math.round(n / t * 100) : 0;
     const label = st === 'selesai' ? '<span class="ww-st ok">Selesai</span>' : st === 'jalan' ? '<span class="ww-st jalan">Berjalan</span>' : '<span class="ww-st">Belum mulai</span>';
     const sisa = belum.length ? `<details><summary>${belum.length} item belum</summary><div class="ww-sisa">${belum.map(k => `<span class="gchip" title="${esc(refName('item', k))}">${esc(k)}</span>`).join(' ')}</div></details>` : '—';
     return `<tr class="${String(r.responden_id) === nara ? 'ww-on' : ''}"><td><strong>${esc(r.nama)}</strong><br><span class="muted small">${esc(r.kelompok || '-')}</span></td>
-      <td>${label}</td><td class="ww-bar-td"><div class="ww-bar"><i style="width:${pct}%"></i></div><span class="small">${n} / ${t}</span></td><td>${sisa}</td>
+      <td>${label}${salah ? `<br><button class="ww-warn" data-ww-salah="${esc(r.responden_id)}" title="Item ini bukan untuk kelompok ${esc(r.kelompok)}. Kemungkinan salah pilih narasumber.">⚠ ${salah} isian bukan untuk ${esc(r.kelompok)}</button>` : ''}</td><td class="ww-bar-td"><div class="ww-bar"><i style="width:${pct}%"></i></div><span class="small">${n} / ${t}</span></td><td>${sisa}</td>
       <td class="actions"><button class="btn ghost" data-ww-lihat="${esc(r.responden_id)}">Lihat isian</button>${writable && belum.length ? ` <button class="btn secondary" data-ww-isi="${esc(r.responden_id)}">Lanjut isi</button>` : ''}</td></tr>`;
   }).join('');
   box.innerHTML = `<div class="card-head"><div><h3>Progres per narasumber</h3>
-    <p class="muted small">${nSelesai} selesai · ${nJalan} berjalan · ${nBelum} belum mulai. Target = item wawancara untuk kelompok narasumber itu. <strong>Lanjut isi</strong> membuka form dengan narasumber dan kelompoknya sudah terpilih, hanya item yang belum.${tanpa ? ` <strong class="telat">${tanpa} isian tanpa narasumber</strong> (tidak masuk progres; pakai Ubah untuk memilih narasumbernya).` : ''}</p></div></div>
+    <p class="muted small">${nSelesai} selesai · ${nJalan} berjalan · ${nBelum} belum mulai. Target = item wawancara untuk kelompok narasumber itu. <strong>Lanjut isi</strong> membuka form dengan narasumber dan kelompoknya sudah terpilih, hanya item yang belum.${nSalahTot ? ` <strong class="telat">⚠ ${nSalahTot} isian tercatat pada narasumber yang kelompoknya tidak cocok dengan item</strong> (klik tanda ⚠ di barisnya, lalu pindahkan ke narasumber yang benar).` : ''}${tanpa ? ` <strong class="telat">${tanpa} isian tanpa narasumber</strong> (tidak masuk progres; pakai Ubah untuk memilih narasumbernya).` : ''}</p></div></div>
     <details class="ww-det"${S.wwTutup ? '' : ' open'}><summary>Tampilkan / sembunyikan daftar</summary><div class="table-wrap"><table class="rb-table ww-tab"><thead><tr><th>Narasumber</th><th>Status</th><th>Progres</th><th>Item belum dinilai</th><th></th></tr></thead><tbody>${baris}</tbody></table></div></details>`;
   box.querySelector('.ww-det').addEventListener('toggle', (e) => { S.wwTutup = !e.target.open; });
   box.querySelectorAll('[data-ww-lihat]').forEach(b => b.addEventListener('click', () => {
-    const f = $('#f-nara'); const v = f.value === b.dataset.wwLihat ? '' : b.dataset.wwLihat; f.value = v; S.naraFilter = v; redraw();
+    const f = $('#f-nara'); const v = f.value === b.dataset.wwLihat && !S.wwSalahSaja ? '' : b.dataset.wwLihat; f.value = v; S.naraFilter = v; S.wwSalahSaja = false; redraw();
     if (v) $('#tbl').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }));
+  box.querySelectorAll('[data-ww-salah]').forEach(b => b.addEventListener('click', () => {
+    const f = $('#f-nara'); f.value = b.dataset.wwSalah; S.naraFilter = f.value; S.wwSalahSaja = true; redraw();
+    $('#tbl').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }));
   box.querySelectorAll('[data-ww-isi]').forEach(b => b.addEventListener('click', () => {
     openForm('Wawancara', null, { periode_id: pid, responden_id: b.dataset.wwIsi });
   }));
+}
+
+function wwPindahPasang(rows, def, redraw) {
+  const pilih = () => Array.from(document.querySelectorAll('.ww-pilih:checked')).map(x => x.value);
+  const segar = () => { const n = pilih().length; $('#ww-n').textContent = n; $('#ww-pindah').disabled = !n || !$('#ww-tujuan').value; };
+  document.querySelectorAll('.ww-pilih').forEach(c => c.addEventListener('change', segar));
+  $('#ww-pilih-semua').addEventListener('change', (e) => { document.querySelectorAll('.ww-pilih').forEach(c => { c.checked = e.target.checked; }); segar(); });
+  $('#ww-tujuan').addEventListener('change', segar);
+  $('#ww-pindah').addEventListener('click', async () => {
+    const ids = pilih(), tuj = $('#ww-tujuan').value; if (!ids.length || !tuj) return;
+    const dipilih = rows.filter(r => ids.includes(String(r[def.pk])) && String(r.responden_id) !== tuj);
+    if (!dipilih.length) { toast('Isian terpilih sudah di narasumber itu.'); return; }
+    const p = S.boot.responden.find(x => String(x.responden_id) === tuj) || {};
+    const ada = new Set(rows.filter(r => String(r.responden_id) === tuj && !ids.includes(String(r[def.pk]))).map(r => r.periode_id + '|' + r.kode_item));
+    const ganda = dipilih.filter(r => ada.has(r.periode_id + '|' + r.kode_item)).length;
+    const bukan = dipilih.filter(r => { const g = kelompokItem('WWC', r.kode_item); return p.kelompok && g && !g.includes(p.kelompok); }).length;
+    let msg = `Pindahkan ${dipilih.length} isian ke ${p.nama || tuj}${p.kelompok ? ' (' + p.kelompok + ')' : ''}? Skor dan catatan tidak berubah.`;
+    if (ganda) msg += `\n\nPerhatian: ${ganda} item sudah punya isian di narasumber tujuan. Isian untuk narasumber yang sama akan DIRATA-RATA.`;
+    if (bukan) msg += `\n\nPerhatian: ${bukan} item juga bukan untuk kelompok ${p.kelompok}.`;
+    if (!confirm(msg)) return;
+    const btn = $('#ww-pindah'); btn.disabled = true; btn.textContent = 'Memindahkan…';
+    try {
+      let ok = 0, gagal = 0;
+      for (let i = 0; i < dipilih.length; i += 50) {
+        const items = dipilih.slice(i, i + 50).map(r => { const row = { [def.pk]: r[def.pk] }; def.cols.forEach(c => { row[c.k] = r[c.k] == null ? '' : r[c.k]; }); row.responden_id = tuj; return { sheet: 'Wawancara', row }; });
+        const res = await api('saveBatch', { items });
+        if (!res.success) throw new Error(res.net ? 'Butuh sinyal untuk memindahkan isian.' : res.message);
+        res.data.hasil.forEach(z => { if (z.ok) ok++; else gagal++; });
+      }
+      toast(`${ok} isian dipindahkan` + (gagal ? `, ${gagal} gagal` : '') + '.', gagal ? 'error' : 'ok');
+      S.wwSalahSaja = false; delete S.cache.Wawancara; muatUlangDaftar('Wawancara');
+    } catch (e) { toast(e.message, 'error'); btn.disabled = false; btn.textContent = 'Pindahkan isian'; }
+  });
 }
 
 function fgdRingkas(rows) {
@@ -776,7 +819,7 @@ async function renderList(sheet, extra) {
 
   if (hasPeriode) $('#f-periode').addEventListener('change', (e) => { S.periodeId = e.target.value; draw(); });
   $('#f-cari').addEventListener('input', () => draw());
-  if ($('#f-nara')) { if (S.naraFilter) $('#f-nara').value = S.naraFilter; $('#f-nara').addEventListener('change', (e) => { S.naraFilter = e.target.value; draw(); }); }
+  if ($('#f-nara')) { if (S.naraFilter) $('#f-nara').value = S.naraFilter; $('#f-nara').addEventListener('change', (e) => { S.naraFilter = e.target.value; S.wwSalahSaja = false; draw(); }); }
   if (writable) $('#btn-tambah').addEventListener('click', () => openForm(sheet, null));
 
   const draw = () => {
@@ -786,22 +829,30 @@ async function renderList(sheet, extra) {
     const nara = $('#f-nara') ? $('#f-nara').value : '';
     if (sheet === 'Wawancara') wwProgres(rows, pid, writable, draw);
     const filtered = rows.filter(r =>
-      (!pid || String(r.periode_id) === pid) && (!nara || String(r.responden_id) === nara) &&
+      (!pid || String(r.periode_id) === pid) && (!nara || String(r.responden_id) === nara) && (sheet !== 'Wawancara' || !S.wwSalahSaja || wwSalah(r)) &&
       (!q || def.cols.some(c => String(refName(c.t, r[c.k]) ?? r[c.k] ?? '').toLowerCase().includes(q))));
     if (sheet === 'FGD_Skor') fgdRingkas(filtered);
     if (sheet === 'Wawancara') filtered.sort((a, b) => String(refName('responden', a.responden_id) || '').localeCompare(String(refName('responden', b.responden_id) || ''), undefined, { numeric: true }) || String(a.kode_item).localeCompare(String(b.kode_item), undefined, { numeric: true }));
-    if (!filtered.length) { $('#tbl').innerHTML = '<p class="empty">Belum ada data.</p>'; return; }
+    const ww = sheet === 'Wawancara', pindah = ww && wwBisaPindah();
+    const atas = ww && S.wwSalahSaja ? `<p class="small ww-salah-info">Menampilkan hanya isian yang itemnya bukan untuk kelompok narasumber. <button class="btn ghost" id="ww-semua">Tampilkan semua isian</button></p>` : '';
+    if (!filtered.length) { $('#tbl').innerHTML = atas + '<p class="empty">Belum ada data.</p>'; if ($('#ww-semua')) $('#ww-semua').onclick = () => { S.wwSalahSaja = false; draw(); }; return; }
     const lc = def.cols.filter(c => !c.hideList);
-    const head = lc.map(c => `<th>${esc(c.lk || c.l)}</th>`).join('') + '<th></th>';
+    const head = (pindah ? '<th><input type="checkbox" id="ww-pilih-semua" aria-label="Pilih semua"></th>' : '') + lc.map(c => `<th>${esc(c.lk || c.l)}</th>`).join('') + '<th></th>';
     const body = filtered.map(r => {
-      const cells = lc.map(c => `<td>${fmtCell(c, r[c.k])}</td>`).join('');
+      const sk = ww ? wwSalah(r) : '';
+      const cells = (pindah ? `<td><input type="checkbox" class="ww-pilih" value="${esc(r[def.pk])}" aria-label="Pilih isian"></td>` : '') + lc.map(c => `<td>${fmtCell(c, r[c.k])}${sk && c.k === 'responden_id' ? `<br><span class="ww-warn-txt">⚠ item bukan untuk ${esc(sk)}</span>` : ''}</td>`).join('');
       const acts = [];
       if (r.__pend) acts.push('<span class="chip pend">menunggu kirim</span>');
       if (writable) acts.push(`<button class="btn ghost" data-act="edit" data-key="${esc(r[def.pk])}">Ubah</button>`);
       if (S.user.peran === 'admin') acts.push(`<button class="btn ghost danger" data-act="del" data-key="${esc(r[def.pk])}">Hapus</button>`);
       return `<tr>${cells}<td class="actions">${acts.join(' ')}</td></tr>`;
     }).join('');
-    $('#tbl').innerHTML = `<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+    const bar = pindah ? `<div class="toolbar ww-pindah"><span class="small"><strong id="ww-n">0</strong> isian dipilih → pindahkan ke</span>
+      <select id="ww-tujuan"><option value="">— pilih narasumber tujuan —</option>${S.boot.responden.map(x => `<option value="${esc(x.responden_id)}">${esc(x.nama)}${x.kelompok ? ' — ' + esc(x.kelompok) : ''}</option>`).join('')}</select>
+      <button class="btn secondary" id="ww-pindah" disabled>Pindahkan isian</button></div>` : '';
+    $('#tbl').innerHTML = atas + bar + `<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+    if ($('#ww-semua')) $('#ww-semua').onclick = () => { S.wwSalahSaja = false; draw(); };
+    if (pindah) wwPindahPasang(rows, def, draw);
     $('#tbl').querySelectorAll('[data-act]').forEach(btn => {
       btn.addEventListener('click', () => {
         const row = rows.find(x => String(x[def.pk]) === btn.dataset.key);
