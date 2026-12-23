@@ -294,7 +294,7 @@ function logout(silent) {
   if (!silent) toast('Anda sudah keluar.');
 }
 
-const APP_VER = typeof APP_VERSION === 'string' ? APP_VERSION : '1.14.0';
+const APP_VER = typeof APP_VERSION === 'string' ? APP_VERSION : '1.15.0';
 const HC_DEFAULT = { pembuat: 'Husni Syahuri', tahun: '2026', kontak: 'husni.mpenk@gmail.com' };
 
 function hakCipta() {
@@ -637,6 +637,44 @@ function drawSkRows() {
 
 // ---------- FGD: nilai tiap grup dan nilai yang dipakai ----------
 // Aturan (sama dengan backend agregatMetode_): grup = kelompok + sesi; per grup dirata-rata per item; nilai FGD item = grup TERENDAH.
+// ---------- Progres wawancara per narasumber ----------
+// Target tiap narasumber = item Wawancara yang ditujukan ke kelompoknya (item tanpa kelompok jelas dihitung untuk semua).
+function wwTarget(kel) {
+  return itemUntukSheet('Wawancara').filter(i => { const g = kelompokItem('WWC', i.kode); return !kel || !g || g.includes(kel); }).map(i => String(i.kode));
+}
+function wwProgres(rows, pid, writable, redraw) {
+  const box = $('#ww-prog'); if (!box) return;
+  if (!S.panduan) { box.innerHTML = '<p class="muted small">Memuat progres narasumber…</p>'; loadPanduan().then(() => { if (S.view === 'Wawancara') redraw(); }); return; }
+  const resp = S.boot.responden.slice().sort((a, b) => String(a.nama).localeCompare(String(b.nama), undefined, { numeric: true }));
+  if (!resp.length) { box.innerHTML = '<h3>Progres per narasumber</h3><p class="muted small">Belum ada narasumber. Tambahkan dulu di menu Responden (satu baris per orang yang diwawancarai).</p>'; return; }
+  let nSelesai = 0, nJalan = 0, nBelum = 0;
+  const nara = $('#f-nara') ? $('#f-nara').value : '';
+  const tanpa = rows.filter(r => String(r.periode_id) === pid && !String(r.responden_id || '').trim()).length;
+  const baris = resp.map(r => {
+    const target = wwTarget(r.kelompok), sudah = kodeDinilai('Wawancara', pid, String(r.responden_id).trim().toLowerCase());
+    const n = target.filter(k => sudah.has(k)).length, t = target.length, belum = target.filter(k => !sudah.has(k));
+    const st = !sudah.size ? 'belum' : n >= t ? 'selesai' : 'jalan';
+    if (st === 'selesai') nSelesai++; else if (st === 'jalan') nJalan++; else nBelum++;
+    const pct = t ? Math.round(n / t * 100) : 0;
+    const label = st === 'selesai' ? '<span class="ww-st ok">Selesai</span>' : st === 'jalan' ? '<span class="ww-st jalan">Berjalan</span>' : '<span class="ww-st">Belum mulai</span>';
+    const sisa = belum.length ? `<details><summary>${belum.length} item belum</summary><div class="ww-sisa">${belum.map(k => `<span class="gchip" title="${esc(refName('item', k))}">${esc(k)}</span>`).join(' ')}</div></details>` : '—';
+    return `<tr class="${String(r.responden_id) === nara ? 'ww-on' : ''}"><td><strong>${esc(r.nama)}</strong><br><span class="muted small">${esc(r.kelompok || '-')}</span></td>
+      <td>${label}</td><td class="ww-bar-td"><div class="ww-bar"><i style="width:${pct}%"></i></div><span class="small">${n} / ${t}</span></td><td>${sisa}</td>
+      <td class="actions"><button class="btn ghost" data-ww-lihat="${esc(r.responden_id)}">Lihat isian</button>${writable && belum.length ? ` <button class="btn secondary" data-ww-isi="${esc(r.responden_id)}">Lanjut isi</button>` : ''}</td></tr>`;
+  }).join('');
+  box.innerHTML = `<div class="card-head"><div><h3>Progres per narasumber</h3>
+    <p class="muted small">${nSelesai} selesai · ${nJalan} berjalan · ${nBelum} belum mulai. Target = item wawancara untuk kelompok narasumber itu. <strong>Lanjut isi</strong> membuka form dengan narasumber dan kelompoknya sudah terpilih, hanya item yang belum.${tanpa ? ` <strong class="telat">${tanpa} isian tanpa narasumber</strong> (tidak masuk progres; pakai Ubah untuk memilih narasumbernya).` : ''}</p></div></div>
+    <details class="ww-det"${S.wwTutup ? '' : ' open'}><summary>Tampilkan / sembunyikan daftar</summary><div class="table-wrap"><table class="rb-table ww-tab"><thead><tr><th>Narasumber</th><th>Status</th><th>Progres</th><th>Item belum dinilai</th><th></th></tr></thead><tbody>${baris}</tbody></table></div></details>`;
+  box.querySelector('.ww-det').addEventListener('toggle', (e) => { S.wwTutup = !e.target.open; });
+  box.querySelectorAll('[data-ww-lihat]').forEach(b => b.addEventListener('click', () => {
+    const f = $('#f-nara'); const v = f.value === b.dataset.wwLihat ? '' : b.dataset.wwLihat; f.value = v; S.naraFilter = v; redraw();
+    if (v) $('#tbl').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }));
+  box.querySelectorAll('[data-ww-isi]').forEach(b => b.addEventListener('click', () => {
+    openForm('Wawancara', null, { periode_id: pid, responden_id: b.dataset.wwIsi });
+  }));
+}
+
 function fgdRingkas(rows) {
   const box = $('#fgd-ring'); if (!box) return;
   const info = '<p class="muted small">Tiap grup (kelompok + nama grup/sesi) dinilai sendiri. Bila satu kelompok punya beberapa grup, atau ada banyak kelompok, nilai FGD item yang dipakai adalah <strong>grup terendah</strong>. Beri nama grup yang berbeda di kolom "Grup / sesi FGD".</p>';
@@ -725,10 +763,12 @@ async function renderList(sheet, extra) {
   v.innerHTML = `${extra ? extra.html : ''}
     <div class="toolbar">
       ${hasPeriode ? `<select id="f-periode" aria-label="Filter periode">${periodeOpts}</select>` : ''}
+      ${sheet === 'Wawancara' ? `<select id="f-nara" aria-label="Filter narasumber"><option value="">Semua narasumber</option>${S.boot.responden.map(r => `<option value="${esc(r.responden_id)}">${esc(r.nama)}${r.kelompok ? ' — ' + esc(r.kelompok) : ''}</option>`).join('')}</select>` : ''}
       <input id="f-cari" type="search" placeholder="Cari…" aria-label="Cari">
       ${metode ? '<button class="btn ghost" id="btn-panduan">Panduan &amp; rubrik</button>' : ''}
       ${writable ? '<button class="btn" id="btn-tambah">+ Tambah</button>' : ''}
     </div>
+    ${sheet === 'Wawancara' ? '<div class="card" id="ww-prog"></div>' : ''}
     <div class="card table-wrap" id="tbl"><p class="empty">Memuat…</p></div>
     ${sheet === 'FGD_Skor' ? '<div class="card" id="fgd-ring"></div>' : ''}`;
   if (extra && extra.bind) extra.bind();
@@ -736,16 +776,20 @@ async function renderList(sheet, extra) {
 
   if (hasPeriode) $('#f-periode').addEventListener('change', (e) => { S.periodeId = e.target.value; draw(); });
   $('#f-cari').addEventListener('input', () => draw());
+  if ($('#f-nara')) { if (S.naraFilter) $('#f-nara').value = S.naraFilter; $('#f-nara').addEventListener('change', (e) => { S.naraFilter = e.target.value; draw(); }); }
   if (writable) $('#btn-tambah').addEventListener('click', () => openForm(sheet, null));
 
   const draw = () => {
     const rows = S.cache[sheet] || [];
     const q = ($('#f-cari').value || '').toLowerCase();
     const pid = hasPeriode ? String($('#f-periode').value) : '';
+    const nara = $('#f-nara') ? $('#f-nara').value : '';
+    if (sheet === 'Wawancara') wwProgres(rows, pid, writable, draw);
     const filtered = rows.filter(r =>
-      (!pid || String(r.periode_id) === pid) &&
+      (!pid || String(r.periode_id) === pid) && (!nara || String(r.responden_id) === nara) &&
       (!q || def.cols.some(c => String(refName(c.t, r[c.k]) ?? r[c.k] ?? '').toLowerCase().includes(q))));
     if (sheet === 'FGD_Skor') fgdRingkas(filtered);
+    if (sheet === 'Wawancara') filtered.sort((a, b) => String(refName('responden', a.responden_id) || '').localeCompare(String(refName('responden', b.responden_id) || ''), undefined, { numeric: true }) || String(a.kode_item).localeCompare(String(b.kode_item), undefined, { numeric: true }));
     if (!filtered.length) { $('#tbl').innerHTML = '<p class="empty">Belum ada data.</p>'; return; }
     const lc = def.cols.filter(c => !c.hideList);
     const head = lc.map(c => `<th>${esc(c.lk || c.l)}</th>`).join('') + '<th></th>';
@@ -804,7 +848,7 @@ function fieldHtml(f, val, readonly, sheet) {
   } else if (['periode', 'item', 'responden', 'unit'].includes(f.t)) {
     const list = { periode: S.boot.periode.map(p => [p.periode_id, `${p.nama} (${p.tahun})`]),
       item: itemUntukSheet(sheet, v).map(i => [i.kode, `${i.kode} ${i.item || i.sub_parameter || ''}`.slice(0, 110)]),
-      responden: S.boot.responden.map(r => [r.responden_id, r.nama]),
+      responden: S.boot.responden.map(r => [r.responden_id, r.nama + (r.kelompok ? ' — ' + r.kelompok : '')]),
       unit: S.boot.unit.map(u => [u.unit_id, u.nama]) }[f.t];
     input = `<select id="${id}" name="${f.k}"${req}>
       <option value="">— pilih —</option>
@@ -989,7 +1033,11 @@ function kelFilterPasang(sheet) {
     itemSaringTerapkan(itemEl);
   };
   sel.addEventListener('change', () => { S.kelFilter = sel.value; terapkan(); });
-  loadPanduan().then(() => { if (S.kelFilter && !S.editRow) { sel.value = S.kelFilter; terapkan(); } });
+  // Wawancara: kelompok mengikuti narasumber yang dipilih
+  const respEl = metode === 'WWC' ? document.getElementById('fld-responden_id') : null;
+  const ikutResp = () => { const r = respEl && S.boot.responden.find(x => String(x.responden_id) === String(respEl.value)); if (r && r.kelompok && KELOMPOK.includes(r.kelompok)) { sel.value = r.kelompok; terapkan(); return true; } return false; };
+  if (respEl) respEl.addEventListener('change', ikutResp);
+  loadPanduan().then(() => { if (S.editRow) return; if (ikutResp()) return; if (S.kelFilter) { sel.value = S.kelFilter; terapkan(); } });
 }
 
 function loadPanduan() {
