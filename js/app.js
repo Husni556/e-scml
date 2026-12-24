@@ -294,7 +294,7 @@ function logout(silent) {
   if (!silent) toast('Anda sudah keluar.');
 }
 
-const APP_VER = typeof APP_VERSION === 'string' ? APP_VERSION : '1.17.0';
+const APP_VER = typeof APP_VERSION === 'string' ? APP_VERSION : '1.17.1';
 const HC_DEFAULT = { pembuat: 'Husni Syahuri', tahun: '2026', kontak: 'husni.mpenk@gmail.com' };
 
 function hakCipta() {
@@ -1081,6 +1081,13 @@ async function submitForm(sheet, isEdit) {
 
 async function removeRow(sheet, row) {
   const def = SCHEMA[sheet];
+  // Responden yang masih punya isian wawancara tidak boleh dihapus (isiannya jadi yatim tapi tetap dihitung)
+  if (sheet === 'Responden') {
+    let ww = S.cache.Wawancara;
+    if (!ww) { try { ww = await call('list', { sheet: 'Wawancara' }); S.cache.Wawancara = gabungAntre('Wawancara', ww); ww = S.cache.Wawancara; } catch (e) { toast('Butuh sinyal untuk memeriksa isian wawancara responden ini.', 'error'); return; } }
+    const n = ww.filter(r => String(r.responden_id).trim() === String(row.responden_id).trim()).length;
+    if (n) { alert(`${row.nama} masih punya ${n} isian wawancara, jadi belum bisa dihapus.\n\nBuka menu Wawancara → kartu Progres → Lihat isian di ${row.nama}, lalu pindahkan isiannya ke narasumber lain (Pindahkan isian) atau hapus isiannya. Setelah kosong, responden ini bisa dihapus.`); return; }
+  }
   if (!confirm(`Hapus data ini dari ${def.title}?`)) return;
   try {
     await call('delete', { sheet, key: row[def.pk] });
