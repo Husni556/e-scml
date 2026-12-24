@@ -162,7 +162,13 @@ async function api(action, data = {}) {
 async function call(action, data) {
   const r = await api(action, data);
   if (!r.success) { const err = new Error(r.message || 'Terjadi kesalahan.'); err.net = !!r.net; throw err; }
+  if (action === 'list' && Array.isArray(r.data)) r.data.forEach(x => { if (x && typeof x.kode_item === 'string') x.kode_item = kodeRapikan(x.kode_item); });
   return r.data;
+}
+// Kode yang terlanjur jadi teks tanggal di Sheets: "2.2.1931" -> "2.2.31", "1.1.2001" -> "1.1.1" (cadangan bila backend lama).
+function kodeRapikan(t) {
+  const m = /^(\d{1,2})\.(\d{1,2})\.((?:19|20)\d\d)$/.exec(String(t).trim());
+  return m ? parseInt(m[1], 10) + '.' + parseInt(m[2], 10) + '.' + (parseInt(m[3], 10) % 100) : t;
 }
 
 // ---------- Tema, toast, utilitas UI ----------
@@ -294,7 +300,7 @@ function logout(silent) {
   if (!silent) toast('Anda sudah keluar.');
 }
 
-const APP_VER = typeof APP_VERSION === 'string' ? APP_VERSION : '1.17.1';
+const APP_VER = typeof APP_VERSION === 'string' ? APP_VERSION : '1.17.2';
 const HC_DEFAULT = { pembuat: 'Husni Syahuri', tahun: '2026', kontak: 'husni.mpenk@gmail.com' };
 
 function hakCipta() {
