@@ -300,7 +300,7 @@ function logout(silent) {
   if (!silent) toast('Anda sudah keluar.');
 }
 
-const APP_VER = typeof APP_VERSION === 'string' ? APP_VERSION : '1.17.2';
+const APP_VER = typeof APP_VERSION === 'string' ? APP_VERSION : '1.18.0';
 const HC_DEFAULT = { pembuat: 'Husni Syahuri', tahun: '2026', kontak: 'husni.mpenk@gmail.com' };
 
 function hakCipta() {
@@ -404,6 +404,14 @@ function fmtCell(col, v) {
 // ---------- Format & komponen kecil ----------
 const SCORE_ROLES = ['admin', 'tim_penilai', 'approver'];
 const STATUS_LABEL = { draft: 'Draft', review: 'Review (Tim Penilai)', disetujui: 'Disetujui' };
+// Nama indikator (sama dengan backend INDIKATOR) dan konteks item: indikator + sub-parameter (parameter).
+const IND_NAMA = { A: 'Partisipasi Pekerja Tambang', B: 'Tanggung Jawab Pimpinan Unit Kerja', C: 'Analisis dan Statistik Kecelakaan, Penyakit Akibat Kerja, Kejadian Akibat Penyakit Tenaga Kerja dan Kejadian Berbahaya', D: 'Upaya-Upaya Pengendalian yang Dilakukan' };
+function indKode(v) { const m = String(v == null ? '' : v).trim().toUpperCase().match(/^([A-D1-4])(?![A-Z])/); return m ? (/\d/.test(m[1]) ? 'ABCD'[Number(m[1]) - 1] : m[1]) : ''; }
+function itemKonteks(kode) {
+  const it = S.boot.item.find(i => String(i.kode) === String(kode)); if (!it) return null;
+  const ik = indKode(it.indikator), p = String(kode).split('.');
+  return { ik, ind: ik ? (ik === 'A' ? 1 : ik === 'B' ? 2 : ik === 'C' ? 3 : 4) + '. ' + IND_NAMA[ik] : String(it.indikator || ''), subKode: p.length >= 2 ? p[0] + '.' + p[1] : '', sub: String(it.sub_parameter || '') };
+}
 const IND_COLOR = { A: 'var(--ind-a)', B: 'var(--ind-b)', C: 'var(--ind-c)', D: 'var(--ind-d)' };
 const METODE_URUT = ['TD', 'KS', 'WWC', 'FGD', 'OBS', 'ANL', 'PJ'];
 const METODE_LABEL = { TD: 'Dokumen', KS: 'Kuesioner', WWC: 'Wawancara', FGD: 'FGD (MIN)', OBS: 'Observasi', ANL: 'Analisa', PJ: 'Pengujian' };
@@ -908,14 +916,22 @@ async function renderList(sheet, extra) {
     if (!filtered.length) { $('#tbl').innerHTML = atas + '<p class="empty">Belum ada data.</p>'; if ($('#ww-semua')) $('#ww-semua').onclick = () => { st.mode = ''; draw(); }; return; }
     const lc = def.cols.filter(c => !c.hideList);
     const head = (pindah ? '<th><input type="checkbox" id="ww-pilih-semua" aria-label="Pilih semua"></th>' : '') + lc.map(c => `<th>${esc(c.lk || c.l)}</th>`).join('') + '<th></th>';
+    if (sheet === 'Program') filtered.sort((a, b) => String(a.kode_item).localeCompare(String(b.kode_item), undefined, { numeric: true }));
+    let grpInd = null, grpSub = null; const nKol = lc.length + 1 + (pindah ? 1 : 0);
     const body = filtered.map(r => {
+      let hdr = '';
+      if (sheet === 'Program') {
+        const kx = itemKonteks(r.kode_item) || { ind: 'Indikator tidak diketahui', subKode: '', sub: '' };
+        if (kx.ind !== grpInd) { grpInd = kx.ind; grpSub = null; hdr += `<tr class="pg-grp-ind"><td colspan="${nKol}">Indikator ${esc(kx.ind)}</td></tr>`; }
+        if (kx.subKode + kx.sub !== grpSub) { grpSub = kx.subKode + kx.sub; hdr += `<tr class="pg-grp-sub"><td colspan="${nKol}">Parameter ${esc(kx.subKode)} ${esc(kx.sub)}</td></tr>`; }
+      }
       const sk = ww ? progSalah(sheet, r) : '', gd = ww && gandaT.has(String(r.id)), tc = ww ? P.tagCol : '';
       const cells = (pindah ? `<td><input type="checkbox" class="ww-pilih" value="${esc(r[def.pk])}" aria-label="Pilih isian"></td>` : '') + lc.map(c => `<td>${fmtCell(c, r[c.k])}${sk && c.k === tc ? `<br><span class="ww-warn-txt">⚠ item bukan untuk ${esc(sk)}</span>` : ''}${gd && c.k === tc ? '<br><span class="ww-warn-txt">⚠ terisi ganda</span>' : ''}</td>`).join('');
       const acts = [];
       if (r.__pend) acts.push('<span class="chip pend">menunggu kirim</span>');
       if (writable) acts.push(`<button class="btn ghost" data-act="edit" data-key="${esc(r[def.pk])}">Ubah</button>`);
       if (S.user.peran === 'admin') acts.push(`<button class="btn ghost danger" data-act="del" data-key="${esc(r[def.pk])}">Hapus</button>`);
-      return `<tr>${cells}<td class="actions">${acts.join(' ')}</td></tr>`;
+      return `${hdr}<tr>${cells}<td class="actions">${acts.join(' ')}</td></tr>`;
     }).join('');
     const bar = pindah ? `<div class="toolbar ww-pindah"><span class="small"><strong id="ww-n">0</strong> isian dipilih → pindahkan ke</span>
       <select id="ww-tujuan"><option value="">— pilih ${P.unit} tujuan —</option>${units.map(x => `<option value="${esc(x.v)}">${esc(x.nama)}${x.sub ? ' — ' + esc(x.sub) : ''}</option>`).join('')}</select>
@@ -1006,6 +1022,14 @@ function openForm(sheet, row, pre) {
   if (first && !first.readOnly) first.focus();
   kelFilterPasang(sheet);
   if (!isEdit && (SKOR_LANGSUNG.includes(sheet) || UNIT_SHEET[sheet])) belumDinilaiPasang(sheet);
+  if (sheet === 'Program') {
+    const ki = document.getElementById('fld-kode_item');
+    if (ki) {
+      const info = document.createElement('p'); info.className = 'small pg-konteks'; ki.insertAdjacentElement('afterend', info);
+      const isi = () => { const kx = itemKonteks(ki.value); info.innerHTML = kx ? `<strong>Indikator</strong> ${esc(kx.ind)}<br><strong>Parameter</strong> ${esc(kx.subKode)} ${esc(kx.sub)}<br><span class="muted">Di laporan, catatan dan opsi program item ini masuk tabel catatan indikator tersebut, dikelompokkan per parameter.</span>` : ''; };
+      ki.addEventListener('change', isi); isi();
+    }
+  }
   // Rubrik dan acuan pertanyaan tampil begitu item dipilih
   const itemEl = document.getElementById('fld-kode_item');
   if (itemEl && SHEET_METODE[sheet]) {

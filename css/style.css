@@ -412,3 +412,7 @@ td .lp-chip { margin: 2px 2px 2px 0; }
 .ww-salah-info { background: #fde4e4; color: #9b1c1c; padding: .5rem .75rem; border-radius: 10px; display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
 .ww-pindah { margin-bottom: .5rem; align-items: center; }
 .ww-pindah select { max-width: 22rem; }
+/* Program: kelompok indikator / parameter (v1.18.0) */
+tr.pg-grp-ind td { background: var(--accent-soft); font-weight: 700; font-size: .9rem; }
+tr.pg-grp-sub td { background: var(--surface-2, #f3f4f6); font-weight: 600; font-size: .85rem; padding-left: 1.25rem; }
+.pg-konteks { margin: .4rem 0 0; padding: .5rem .7rem; border-radius: 10px; background: var(--accent-soft); line-height: 1.45; }
