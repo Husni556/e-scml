@@ -106,11 +106,11 @@ async function lapBuat() {
   const btn = $('#lp-buat'); btn.disabled = true; $('#lp-info').textContent = 'Menghitung skor…';
   try {
     const daftar = (sheet) => call('list', { sheet }).then(r => (r || []).filter(x => String(x.periode_id) === String(pid))).catch(() => []);
-    const [h, d, prog, ks, obs, td, wwc, fgd, rk] = await Promise.all([call('skor', { periode_id: pid }), call('dashboard', { periode_id: pid }), daftar('Program'),
-      call('ksRingkasan', { periode_id: pid }).catch(() => null), daftar('Observasi'), daftar('Tinjauan_Dokumen'), daftar('Wawancara'), daftar('FGD_Skor'), daftar('Program_Ringkas')]);
+    const [h, d, prog, ks, obs, td, wwc, fgd, rk, asal] = await Promise.all([call('skor', { periode_id: pid }), call('dashboard', { periode_id: pid }), daftar('Program'),
+      call('ksRingkasan', { periode_id: pid }).catch(() => null), daftar('Observasi'), daftar('Tinjauan_Dokumen'), daftar('Wawancara'), daftar('FGD_Skor'), daftar('Program_Ringkas'), call('asal', { periode_id: pid }).then(z => z.asal || {}).catch(() => ({}))]);
     const per = S.boot.periode.find(p => String(p.periode_id) === String(pid)) || {};
     const v = Object.assign(lapAwal(), lapBaca(pid));
-    lapTampil(lapHtml(h, d, per, v, prog, { ks, obs, td, wwc, fgd, rk, target: lapTargetKs() }), per);
+    lapTampil(lapHtml(h, d, per, v, prog, { ks, obs, td, wwc, fgd, rk, asal, target: lapTargetKs() }), per);
     $('#lp-info').textContent = '';
   } catch (e) { $('#lp-info').textContent = e.net ? 'Laporan butuh sinyal untuk menghitung skor.' : e.message; toast($('#lp-info').textContent, 'error'); }
   finally { btn.disabled = false; }
@@ -126,13 +126,90 @@ function lapTampil(html, per) {
   // Pratinjau bisa diketik langsung (koreksi menit terakhir); perubahan ikut tercetak/terunduh, tidak tersimpan ke data.
   fr.onload = () => { try { fr.contentDocument.body.contentEditable = 'true'; fr.contentDocument.body.style.outline = 'none'; } catch (e) { /* abaikan */ } };
   ov.querySelector('#lap-word').onclick = () => {
-    const d = fr.contentDocument.documentElement.cloneNode(true); d.querySelector('body').removeAttribute('contenteditable'); d.querySelector('body').removeAttribute('style');
-    const doc = '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">' + d.innerHTML.replace('<head>', '<head><xml><w:WordDocument><w:View>Print</w:View></w:WordDocument></xml>') + '</html>';
-    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff', doc], { type: 'application/msword' }));
-    a.download = 'Laporan-' + String(per.nama || 'penilaian').replace(/[^\w.-]+/g, '_') + '.doc'; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    try {
+      const doc = lapKeWord(fr.contentDocument, fr.contentWindow);
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([doc.isi], { type: doc.mime }));
+      a.download = 'Laporan-' + String(per.nama || 'penilaian').replace(/[^\w.-]+/g, '_') + '.doc'; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    } catch (e) { toast('Gagal membuat draf Word: ' + e.message, 'error'); }
   };
   ov.querySelector('#lap-tutup').onclick = () => ov.remove();
   ov.querySelector('#lap-cetak').onclick = () => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (e) { toast('Cetak gagal: ' + e.message, 'error'); } };
+}
+
+// ---------- Draf Word ----------
+// Word tidak membaca sebagian besar CSS (kelas bertingkat, @page bernama, data URL). Maka gaya hasil hitung browser
+// disalin ke atribut style tiap elemen, halaman dibagi ke seksi Word (potret / lanskap), dan gambar ditanam sebagai MHTML.
+function lapKeWord(fd, fw) {
+  const pt = (px) => Math.round(parseFloat(px || 0) * 0.75 * 10) / 10;
+  const hex = (c) => { const m = String(c || '').match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?/); if (!m) return ''; if (m[4] !== undefined && Number(m[4]) === 0) return ''; return '#' + [m[1], m[2], m[3]].map(x => Number(x).toString(16).padStart(2, '0')).join(''); };
+  const src = fd.body, klon = src.cloneNode(true);
+  const a1 = [src].concat(Array.from(src.querySelectorAll('*'))), a2 = [klon].concat(Array.from(klon.querySelectorAll('*')));
+  const gambar = []; const buang = [];
+  a1.forEach((el, i) => {
+    const k = a2[i]; if (!k) return;
+    const cs = fw.getComputedStyle(el), tag = el.tagName.toLowerCase();
+    if (cs.display === 'none' || tag === 'script' || tag === 'style' || el.classList.contains('iu')) { buang.push(k); return; }
+    k.removeAttribute('class'); k.removeAttribute('contenteditable');
+    const st = [];
+    const fam = String(cs.fontFamily || 'Arial').split(',')[0].replace(/["']/g, '').trim() || 'Arial';
+    st.push(`font-family:'${fam}'`, `font-size:${pt(cs.fontSize)}pt`, `color:${hex(cs.color) || '#000000'}`);
+    if (Number(cs.fontWeight) >= 600 || cs.fontWeight === 'bold') st.push('font-weight:bold'); else st.push('font-weight:normal');
+    if (cs.fontStyle === 'italic') st.push('font-style:italic');
+    if (cs.textTransform === 'uppercase') st.push('text-transform:uppercase');
+    const bg = hex(cs.backgroundColor); if (bg && bg !== '#ffffff') st.push(`background:${bg}`, `mso-shading:${bg}`);
+    if (/^(p|div|h\d|td|th|li|span)$/.test(tag)) st.push(`text-align:${cs.textAlign === 'start' ? 'left' : cs.textAlign}`);
+    if (/^(p|div|h\d|li)$/.test(tag)) { st.push(`margin:${pt(cs.marginTop)}pt 0 ${pt(cs.marginBottom)}pt ${pt(cs.marginLeft)}pt`); if (cs.lineHeight !== 'normal') st.push(`line-height:${pt(cs.lineHeight)}pt`); }
+    if (tag === 'td' || tag === 'th') {
+      st.push(`vertical-align:${/^(top|bottom|middle)$/.test(cs.verticalAlign) ? cs.verticalAlign : 'top'}`, `padding:${pt(cs.paddingTop)}pt ${pt(cs.paddingRight)}pt ${pt(cs.paddingBottom)}pt ${pt(cs.paddingLeft)}pt`);
+      const tb = el.closest('table'), lw = tb ? tb.getBoundingClientRect().width : 0, w = el.getBoundingClientRect().width;
+      if (lw && w && el.colSpan === 1) k.setAttribute('width', Math.max(1, Math.round(w / lw * 100)) + '%');
+    }
+    if (/^(td|th|table|div|p|h\d)$/.test(tag)) ['Top', 'Right', 'Bottom', 'Left'].forEach(sd => {
+      const w = parseFloat(cs['border' + sd + 'Width']), ss = cs['border' + sd + 'Style'];
+      if (w > 0 && ss !== 'none' && ss !== 'hidden') st.push(`border-${sd.toLowerCase()}:${Math.max(0.5, pt(w))}pt ${ss === 'dashed' ? 'dashed' : 'solid'} ${hex(cs['border' + sd + 'Color']) || '#000000'}`);
+      else if (tag === 'td' || tag === 'th') st.push(`border-${sd.toLowerCase()}:none`);
+    });
+    if (tag === 'table') { k.setAttribute('border', '0'); k.setAttribute('cellspacing', '0'); k.setAttribute('cellpadding', '0'); k.setAttribute('width', '100%'); st.push('border-collapse:collapse', 'width:100%', 'mso-table-lspace:0', 'mso-table-rspace:0'); }
+    if (tag === 'tr' && el.parentElement && el.parentElement.tagName === 'THEAD') st.push('mso-yfti-tbllook:1184');
+    if (tag === 'img') {
+      const r = el.getBoundingClientRect(), w = Math.round(r.width * 0.75), h = Math.round(r.height * 0.75);
+      k.setAttribute('width', Math.round(r.width)); k.setAttribute('height', Math.round(r.height)); st.length = 0; st.push(`width:${w}pt`, `height:${h}pt`);
+      const s0 = el.getAttribute('src') || '';
+      if (/^data:image\//.test(s0)) { const m = s0.match(/^data:(image\/[\w+.-]+);base64,(.*)$/); if (m) { const nm = 'gambar' + (gambar.length + 1) + '.' + (m[1].split('/')[1].replace('svg+xml', 'svg').replace('jpeg', 'jpg')); gambar.push({ nm, mime: m[1], b64: m[2] }); k.setAttribute('src', nm); } }
+    }
+    // Pindah halaman: sebelum elemen yang memulai halaman baru (h2.pb, lampiran, bagian lanskap)
+    // Sampul: flex tidak dikenal Word → beri jarak atas dan antarbaris secara manual
+    if (el.classList.contains('cover')) st.push('margin:110pt 0 0 0', 'text-align:center');
+    if (el.parentElement && el.parentElement.classList.contains('cover')) st.push('margin:0 0 12pt 0', 'text-align:center');
+    if (cs.breakAfter === 'page' || cs.pageBreakAfter === 'always') k.setAttribute('data-pba', '1');
+    const lans = el.classList.contains('lanskap');
+    if (lans) k.setAttribute('data-seksi', 'lanskap');
+    else if (cs.breakBefore === 'page' || cs.pageBreakBefore === 'always') k.setAttribute('data-pb', '1');
+    k.setAttribute('style', st.join(';'));
+  });
+  buang.forEach(k => k.remove());
+  // Seksi Word: potret, lanskap (bagian 3.3), lalu potret lagi.
+  let html = klon.innerHTML;
+  const br = (seksi) => `<br clear=all style='mso-special-character:line-break;page-break-before:always${seksi ? ';mso-break-type:section-break' : ''}'>`;
+  html = html.replace(/<(h[23]|div|section|p|table)([^>]*?) data-pb="1"/g, (m0, t, r) => br(false) + `<${t}${r}`);
+  // Pindah halaman sesudah elemen (sampul): sisipkan penanda lalu ganti dengan pemutus halaman setelah elemen ditutup
+  { const d2 = fd.createElement('div'); d2.innerHTML = html; d2.querySelectorAll('[data-pba]').forEach(e => { e.removeAttribute('data-pba'); e.insertAdjacentHTML('afterend', '<!--PBA-->'); }); html = d2.innerHTML.replace(/<!--PBA-->/g, br(false)); }
+  html = html.replace(/<section([^>]*?) data-seksi="lanskap"([^>]*)>([\s\S]*?)<\/section>/, (m0, r1, r2, isi) => `</div>${br(true)}<div class="WordSection2"><div${r1}${r2}>${isi}</div></div>${br(true)}<div class="WordSection3">`);
+  html = `<div class="WordSection1"><p style="text-align:right;font-family:Arial;font-size:8.5pt;font-weight:bold;margin:0">INTERNAL USE</p>${html}</div>`;
+  const css = `@page WordSection1{size:595.3pt 841.9pt;margin:62pt 51pt 57pt 51pt;mso-page-orientation:portrait}div.WordSection1{page:WordSection1}
+@page WordSection2{size:841.9pt 595.3pt;margin:40pt 34pt 40pt 34pt;mso-page-orientation:landscape}div.WordSection2{page:WordSection2}
+@page WordSection3{size:595.3pt 841.9pt;margin:62pt 51pt 57pt 51pt;mso-page-orientation:portrait}div.WordSection3{page:WordSection3}
+body{font-family:Arial;font-size:11pt}table{border-collapse:collapse;mso-table-layout-alt:fixed}p{margin:0 0 6pt 0}`;
+  const judul = (fd.title || 'Laporan').replace(/[<&]/g, '');
+  const page = `<html xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head><meta http-equiv="Content-Type" content="text/html; charset=utf-8"><title>${judul}</title><!--[if gte mso 9]><xml><w:WordDocument><w:View>Print</w:View><w:Zoom>100</w:Zoom><w:DoNotOptimizeForBrowser/></w:WordDocument></xml><![endif]--><style>${css}</style></head><body lang="ID">${html}</body></html>`;
+  if (!gambar.length) return { isi: '\ufeff' + page, mime: 'application/msword' };
+  // MHTML: HTML + gambar sebagai bagian terlampir (Word menampilkan gambar tertanam; data URL tidak).
+  const bnd = '----=_E_SCML_' + Date.now().toString(36), dasar = 'file:///C:/E_SCML/laporan_files/';
+  const enc = (t) => { const u = unescape(encodeURIComponent(t)); let o = ''; for (let i = 0; i < u.length; i += 57) o += btoa(u.slice(i, i + 57)) + '\r\n'; return o; };
+  let m = `MIME-Version: 1.0\r\nContent-Type: multipart/related; boundary="${bnd}"; type="text/html"\r\n\r\n--${bnd}\r\nContent-Type: text/html; charset="utf-8"\r\nContent-Transfer-Encoding: base64\r\nContent-Location: ${dasar}laporan.htm\r\n\r\n${enc(page.replace(/src="(gambar\d+\.\w+)"/g, 'src="' + dasar + '$1"'))}`;
+  gambar.forEach(g => { m += `\r\n--${bnd}\r\nContent-Type: ${g.mime}\r\nContent-Transfer-Encoding: base64\r\nContent-Location: ${dasar}${g.nm}\r\n\r\n${g.b64.replace(/(.{76})/g, '$1\r\n')}\r\n`; });
+  m += `\r\n--${bnd}--\r\n`;
+  return { isi: m, mime: 'application/msword' };
 }
 
 const lf = (v, d = 2) => (v === null || v === undefined || isNaN(v)) ? '–' : Number(v).toFixed(d).replace('.', ',');
@@ -276,8 +353,10 @@ function lapHtml(h, d, per, v, prog, x) {
       const rows = [];
       s.items.forEach(it => {
         const ps = progPer[String(it.kode)] || [];
-        ps.forEach(p => rows.push({ kode: it.kode, temuan: belum(p.temuan) ? '' : p.temuan, reff: String(p.reff || '').trim() || reffAuto(it), opsi: belum(p.opsi_program) ? '' : p.opsi_program, x: it.x }));
-        if (!ps.length && (it.x == null || it.x < 4)) rows.push({ kode: it.kode, temuan: '', reff: reffAuto(it), opsi: '', x: it.x, tanpa: true });
+        // Temuan kosong → catatan dari sumber nilai terendah (backend 1.9.0 'asal'); Reff ikut metode sumbernya.
+        const at = (x && x.asal && x.asal[String(it.kode)]) ? asalTeks(x.asal[String(it.kode)]) : { temuan: '', reff: '' };
+        ps.forEach(p => rows.push({ kode: it.kode, temuan: belum(p.temuan) ? at.temuan : p.temuan, reff: String(p.reff || '').trim() || (belum(p.temuan) && at.reff) || reffAuto(it), opsi: belum(p.opsi_program) ? '' : p.opsi_program, x: it.x }));
+        if (!ps.length && (it.x == null || it.x < 4)) rows.push({ kode: it.kode, temuan: at.temuan, reff: at.reff || reffAuto(it), opsi: '', x: it.x, tanpa: true });
       });
       return { s, rows };
     }).filter(g => g.rows.length);
