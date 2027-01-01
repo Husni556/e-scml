@@ -416,3 +416,17 @@ td .lp-chip { margin: 2px 2px 2px 0; }
 tr.pg-grp-ind td { background: var(--accent-soft); font-weight: 700; font-size: .9rem; }
 tr.pg-grp-sub td { background: var(--surface-2, #f3f4f6); font-weight: 600; font-size: .85rem; padding-left: 1.25rem; }
 .pg-konteks { margin: .4rem 0 0; padding: .5rem .7rem; border-radius: 10px; background: var(--accent-soft); line-height: 1.45; }
+/* Unggah logo (v1.19.0) */
+.logo-set { display: grid; gap: .4rem; }
+.logo-lbl { font-size: .9rem; font-weight: 600; }
+.logo-row { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; }
+.logo-prev { min-width: 120px; min-height: 64px; max-width: 320px; padding: .5rem; border: 1px dashed var(--border, #ccc); border-radius: 10px; display: grid; place-items: center; background: repeating-conic-gradient(#0000000d 0 25%, transparent 0 50%) 0 0 / 16px 16px; }
+.logo-prev img { max-height: 80px; max-width: 300px; display: block; }
+.logo-acts { display: flex; gap: .5rem; flex-wrap: wrap; }
+.logo-up { cursor: pointer; }
+/* Asal nilai terendah (v1.20.0) */
+.asal-btn { padding: .1rem .5rem; font-size: .75rem; margin-left: .35rem; }
+.gchip.is-min { background: #fde4e4; color: #9b1c1c; font-weight: 700; }
+.asal-tab td { vertical-align: top; }
+.asal-box { margin-top: .5rem; padding: .6rem .75rem; border: 1px solid var(--border, #ddd); border-radius: 10px; display: grid; gap: .4rem; }
+.asal-teks { margin: 0; font-size: .9rem; line-height: 1.45; white-space: normal; }

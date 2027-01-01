@@ -300,7 +300,7 @@ function logout(silent) {
   if (!silent) toast('Anda sudah keluar.');
 }
 
-const APP_VER = typeof APP_VERSION === 'string' ? APP_VERSION : '1.18.0';
+const APP_VER = typeof APP_VERSION === 'string' ? APP_VERSION : '1.20.0';
 const HC_DEFAULT = { pembuat: 'Husni Syahuri', tahun: '2026', kontak: 'husni.mpenk@gmail.com' };
 
 function hakCipta() {
@@ -515,6 +515,46 @@ async function renderDashboard() {
   }
 }
 
+// ---------- Asal nilai terendah (backend 1.9.0 action 'asal') ----------
+const METODE_NAMA = { TD: 'Tinjauan Dokumen', KS: 'Kuesioner', WWC: 'Wawancara', FGD: 'FGD', OBS: 'Observasi', ANL: 'Analisa', PJ: 'Pengujian' };
+S.asal = {};
+async function muatAsal(pid, segar) {
+  if (!segar && S.asal[pid]) return S.asal[pid];
+  try { const d = await call('asal', { periode_id: pid }); S.asal[pid] = d.asal || {}; return S.asal[pid]; }
+  catch (e) { if (/tidak dikenal|unknown action|Action/i.test(e.message)) throw new Error('Fitur asal nilai butuh backend 1.9.0. Perbarui Kode.gs lalu deploy versi baru.'); throw e; }
+}
+function gabungNama(a) { return a.length <= 1 ? (a[0] || '') : a.slice(0, -1).join(', ') + ' & ' + a[a.length - 1]; }
+// Catatan temuan + Reff dari sumber nilai terendah. Catatan sama tidak diulang; kuesioner tanpa catatan diberi ringkasan angka.
+function asalTeks(a) {
+  if (!a) return { temuan: '', reff: '' };
+  const cat = [], lihat = new Set();
+  a.sumber.forEach(z => {
+    let t = z.catatan;
+    if (!t && z.m === 'KS') t = 'Rata-rata kuesioner ' + fmt(a.nilai.KS, 2);
+    if (!t) return;
+    const k = t.toLowerCase(); if (lihat.has(k)) return; lihat.add(k); cat.push(t);
+  });
+  return { temuan: cat.join('\n'), reff: gabungNama(a.metode.map(m => METODE_NAMA[m] || m)) };
+}
+function asalHtml(a, kode) {
+  if (!a) return '<p class="muted small">Item ini belum punya nilai.</p>';
+  const baris = a.sumber.map(z => `<tr><td>${esc(METODE_NAMA[z.m] || z.m)}</td><td>${esc(z.unit || '-')}</td><td class="num">${fmt(z.skor, 2)}</td><td>${z.catatan ? esc(z.catatan) : '<span class="muted">(tanpa catatan)</span>'}</td></tr>`).join('');
+  const lain = METODE_URUT.filter(m => a.nilai[m] !== undefined).map(m => `<span class="gchip${a.metode.includes(m) ? ' is-min' : ''}">${esc(METODE_NAMA[m])} ${fmt(a.nilai[m], 2)}</span>`).join(' ');
+  return `<p class="small">Nilai item <strong>${fmt(a.x, 2)}</strong> (MIN antar metode, sama dengan kolom Nilai di Excel). Nilai tiap metode: ${lain}</p>
+    <div class="table-wrap"><table class="rb-table asal-tab"><thead><tr><th>Metode</th><th>Narasumber / grup / area / dokumen</th><th>Skor</th><th>Catatan</th></tr></thead><tbody>${baris || '<tr><td colspan="4" class="muted">Tidak ada isian.</td></tr>'}</tbody></table></div>
+    <p class="muted small">Hanya isian yang menentukan nilai terendah. Wawancara, FGD, Observasi: narasumber/grup/area yang nilainya terendah; Tinjauan Dokumen, Kuesioner, Analisa, Pengujian: semua isian (nilainya rata-rata).</p>`;
+}
+async function bukaAsal(kode) {
+  const pid = SK.data && SK.data.periode_id; if (!pid) return;
+  const it = S.boot.item.find(i => String(i.kode) === String(kode)) || {};
+  $('#modal-title').textContent = 'Asal nilai · ' + kode + ' ' + (it.item || '');
+  const isi = (h) => { $('#modal-form').innerHTML = `<div id="asal-isi">${h}</div><div class="form-actions"><button type="button" class="btn" id="fm-tutup">Tutup</button></div>`; $('#fm-tutup').addEventListener('click', closeForm); };
+  $('#modal-form').onsubmit = (e) => e.preventDefault(); isi('<p class="muted">Memuat…</p>');
+  $('#modal').hidden = false; $('#modal-close').onclick = closeForm;
+  try { const A = await muatAsal(pid); isi(asalHtml(A[kode], kode)); }
+  catch (e) { isi(`<p class="telat">${esc(e.message)}</p>`); }
+}
+
 // ---------- Detail Skoring & Validasi ----------
 const SK = { data: null, open: new Set(), f: { ind: '', met: '', st: '' } };
 
@@ -641,12 +681,13 @@ function drawSkRows() {
           if (it.kurang.includes(m)) return '<td class="num miss" title="Belum diisi">belum</td>';
           return '<td class="num muted">–</td>';
         }).join('');
-        rows.push(`<tr class="r-item"><td class="hier l3"><span class="kode">${esc(it.kode)}</span> ${esc(it.item)}</td><td></td>${cells}
+        rows.push(`<tr class="r-item"><td class="hier l3"><span class="kode">${esc(it.kode)}</span> ${esc(it.item)}${it.x != null ? ` <button class="btn ghost asal-btn" data-asal="${esc(it.kode)}" title="Lihat isian dan catatan yang menentukan nilai terendah">Asal nilai</button>` : ''}</td><td></td>${cells}
           <td class="num strong">${fmt(it.x, 2)}</td><td>${statusChip(it)}</td></tr>`);
       });
     });
   });
   $('#sk-rows').innerHTML = rows.join('') || '<tr><td colspan="11" class="empty">Tidak ada item yang cocok dengan filter.</td></tr>';
+  $('#sk-rows').querySelectorAll('[data-asal]').forEach(b => b.addEventListener('click', (e) => { e.stopPropagation(); bukaAsal(b.dataset.asal); }));
 }
 
 // ---------- FGD: nilai tiap grup dan nilai yang dipakai ----------
@@ -844,11 +885,12 @@ function renderProgram() {
           const h = await call('skor', { periode_id: pid });
           const ada = new Set((S.cache.Program || []).filter(r => String(r.periode_id) === String(pid)).map(r => String(r.kode_item)));
           const baru = programItemLemah(h).filter(x => !ada.has(String(x.kode)));
+          let A = {}; try { A = await muatAsal(pid, true); } catch (e) { A = {}; }
           if (!baru.length) { info.textContent = 'Tidak ada item baru di bawah Proaktif (semua sudah punya program, atau belum ada nilai).'; return; }
           if (!confirm(`Buat ${baru.length} baris program untuk item di bawah Proaktif? Kolom opsi program diisi "(belum diisi)" dan bisa diubah.`)) { info.textContent = ''; return; }
           let ok = 0, gagal = 0;
           for (let i = 0; i < baru.length; i += 50) {
-            const r = await api('saveBatch', { items: baru.slice(i, i + 50).map(x => ({ sheet: 'Program', row: { id: uid(), periode_id: pid, kode_item: x.kode, nilai_awal: Math.round(x.x * 100) / 100, opsi_program: '(belum diisi)', target_nilai: Math.min(5, Math.floor(x.x) + 1), status: 'Rencana' } })) });
+            const r = await api('saveBatch', { items: baru.slice(i, i + 50).map(x => ({ sheet: 'Program', row: { id: uid(), periode_id: pid, kode_item: x.kode, nilai_awal: Math.round(x.x * 100) / 100, opsi_program: '(belum diisi)', target_nilai: Math.min(5, Math.floor(x.x) + 1), status: 'Rencana', temuan: asalTeks(A[String(x.kode)]).temuan, reff: asalTeks(A[String(x.kode)]).reff } })) });
             if (!r.success) throw new Error(r.net ? 'Butuh sinyal untuk membuat baris program.' : r.message);
             r.data.hasil.forEach(z => { if (z.ok) ok++; else gagal++; });
           }
@@ -1028,6 +1070,27 @@ function openForm(sheet, row, pre) {
       const info = document.createElement('p'); info.className = 'small pg-konteks'; ki.insertAdjacentElement('afterend', info);
       const isi = () => { const kx = itemKonteks(ki.value); info.innerHTML = kx ? `<strong>Indikator</strong> ${esc(kx.ind)}<br><strong>Parameter</strong> ${esc(kx.subKode)} ${esc(kx.sub)}<br><span class="muted">Di laporan, catatan dan opsi program item ini masuk tabel catatan indikator tersebut, dikelompokkan per parameter.</span>` : ''; };
       ki.addEventListener('change', isi); isi();
+      const box = document.createElement('div'); box.className = 'asal-box'; info.insertAdjacentElement('afterend', box);
+      const muat = async () => {
+        const pid = (document.getElementById('fld-periode_id') || {}).value, kode = ki.value;
+        if (!pid || !kode) { box.innerHTML = ''; return; }
+        box.innerHTML = '<p class="muted small">Memuat catatan dari nilai terendah…</p>';
+        try {
+          const A = await muatAsal(pid), a = A[kode], t = asalTeks(a);
+          box.innerHTML = `<div class="asal-head"><strong>Catatan dari nilai terendah</strong>${a ? ` · nilai ${fmt(a.x, 2)} dari ${esc(t.reff)}` : ''}</div>
+            ${a ? (t.temuan ? `<p class="asal-teks">${esc(t.temuan).replace(/\n/g, '<br>')}</p>` : '<p class="muted small">Isian sumber nilai terendah belum punya catatan.</p>') : '<p class="muted small">Item ini belum punya nilai di periode ini.</p>'}
+            ${a && canWrite('Program') ? '<button type="button" class="btn secondary" id="asal-salin">Salin ke Catatan temuan &amp; Reff</button>' : ''}`;
+          const b = document.getElementById('asal-salin');
+          if (b) b.addEventListener('click', () => {
+            const ft = document.getElementById('fld-temuan'), fr = document.getElementById('fld-reff');
+            if (ft && ft.value.trim() && ft.value.trim() !== t.temuan && !confirm('Catatan temuan sudah terisi. Timpa dengan catatan dari nilai terendah?')) return;
+            if (ft) { ft.value = t.temuan; ft.dispatchEvent(new Event('input', { bubbles: true })); }
+            if (fr) { fr.value = t.reff; fr.dispatchEvent(new Event('input', { bubbles: true })); }
+            toast('Catatan temuan dan Reff terisi. Klik Simpan.', 'ok');
+          });
+        } catch (e) { box.innerHTML = `<p class="small telat">${esc(e.message)}</p>`; }
+      };
+      ki.addEventListener('change', muat); const fp = document.getElementById('fld-periode_id'); if (fp) fp.addEventListener('change', muat); muat();
     }
   }
   // Rubrik dan acuan pertanyaan tampil begitu item dipilih
@@ -1736,9 +1799,18 @@ function renderPengaturan() {
   $('#view').innerHTML = `
     <form id="cfg-form" class="card form-grid" style="max-width:720px">
       <p class="muted small">Identitas ini dipakai di header aplikasi dan di sampul PDF laporan. Kosongkan untuk memakai nilai bawaan.</p>
-      ${CONFIG_FIELDS.map(([k, l]) => `<label><span>${esc(l)}</span><input name="${k}" value="${esc(cfg[k] || '')}"></label>`).join('')}
+      ${CONFIG_FIELDS.map(([k, l]) => k === 'logo_url' ? `<div class="logo-set"><span class="logo-lbl">Logo perusahaan</span>
+        <div class="logo-row"><div class="logo-prev" id="logo-prev">${cfg.logo_url ? `<img src="${esc(cfg.logo_url)}" alt="Logo">` : '<span class="muted small">Belum ada logo</span>'}</div>
+        <div class="logo-acts"><label class="btn secondary logo-up">Unggah logo<input type="file" id="logo-file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden></label>
+        <button type="button" class="btn ghost" id="logo-hapus"${cfg.logo_url ? '' : ' hidden'}>Hapus logo</button></div></div>
+        <input type="hidden" name="logo_url" id="logo-val" value="${esc(cfg.logo_url || '')}">
+        <p class="muted small">PNG transparan / JPG / SVG. Gambar otomatis diperkecil (tinggi maks 200 px) dan disimpan di pengaturan, tanpa perlu link atau Drive. Klik <strong>Simpan pengaturan</strong> setelah mengunggah.
+        <a href="#" id="logo-link-tog">Pakai link gambar</a></p>
+        <label id="logo-link-box" hidden><span>Link logo (https://…)</span><input id="logo-link" value="${esc(/^data:/.test(cfg.logo_url || '') ? '' : (cfg.logo_url || ''))}" placeholder="https://…"></label></div>`
+        : `<label><span>${esc(l)}</span><input name="${k}" value="${esc(cfg[k] || '')}"></label>`).join('')}
       <div class="form-actions"><button class="btn" type="submit">Simpan pengaturan</button></div>
     </form>`;
+  logoPasang();
   $('#cfg-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const values = {};
@@ -1750,6 +1822,40 @@ function renderPengaturan() {
       renderPengaturan();
     } catch (err) { toast(err.message, 'error'); }
   });
+}
+
+// Logo diunggah: diperkecil di browser lalu disimpan sebagai data URL di AppConfig (sel Sheets maks 50.000 karakter).
+const LOGO_MAKS = 45000;
+function logoTampil(v) {
+  $('#logo-val').value = v;
+  $('#logo-prev').innerHTML = v ? `<img src="${esc(v)}" alt="Logo">` : '<span class="muted small">Belum ada logo</span>';
+  $('#logo-hapus').hidden = !v;
+}
+function logoGambar(src) { return new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => no(new Error('Gambar tidak bisa dibaca.')); im.src = src; }); }
+async function logoKecilkan(file) {
+  const asli = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(new Error('Berkas tidak bisa dibaca.')); r.readAsDataURL(file); });
+  if (file.type === 'image/svg+xml' && asli.length <= LOGO_MAKS) return asli;
+  const im = await logoGambar(asli);
+  for (let h = 200; h >= 60; h -= 20) {
+    let w = Math.round(im.naturalWidth * h / im.naturalHeight); let hh = h;
+    if (im.naturalHeight < h) { w = im.naturalWidth; hh = im.naturalHeight; }
+    if (w > 600) { hh = Math.round(hh * 600 / w); w = 600; }
+    const c = document.createElement('canvas'); c.width = w; c.height = hh; c.getContext('2d').drawImage(im, 0, 0, w, hh);
+    const kandidat = [c.toDataURL('image/png'), c.toDataURL('image/webp', 0.92), c.toDataURL('image/webp', 0.8)].filter(d => /^data:image\/(png|webp)/.test(d));
+    const pas = kandidat.sort((a, b) => a.length - b.length)[0];
+    if (pas && pas.length <= LOGO_MAKS) return pas;
+  }
+  throw new Error('Logo terlalu rumit untuk disimpan. Coba gambar yang lebih sederhana atau pakai link gambar.');
+}
+function logoPasang() {
+  $('#logo-file').addEventListener('change', async (e) => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    if (!/^image\//.test(f.type)) { toast('Pilih berkas gambar (PNG, JPG, SVG).', 'error'); return; }
+    try { logoTampil(await logoKecilkan(f)); toast('Logo siap. Klik Simpan pengaturan.', 'ok'); } catch (err) { toast(err.message, 'error'); }
+  });
+  $('#logo-hapus').addEventListener('click', () => { logoTampil(''); if ($('#logo-link')) $('#logo-link').value = ''; toast('Logo dihapus. Klik Simpan pengaturan.'); });
+  $('#logo-link-tog').addEventListener('click', (e) => { e.preventDefault(); $('#logo-link-box').hidden = !$('#logo-link-box').hidden; });
+  $('#logo-link').addEventListener('input', (e) => { const v = e.target.value.trim(); if (!v || /^https:\/\//.test(v)) logoTampil(v); });
 }
 
 // ---------- Event global ----------
