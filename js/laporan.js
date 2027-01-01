@@ -106,11 +106,11 @@ async function lapBuat() {
   const btn = $('#lp-buat'); btn.disabled = true; $('#lp-info').textContent = 'Menghitung skor…';
   try {
     const daftar = (sheet) => call('list', { sheet }).then(r => (r || []).filter(x => String(x.periode_id) === String(pid))).catch(() => []);
-    const [h, d, prog, ks, obs, td, wwc, fgd] = await Promise.all([call('skor', { periode_id: pid }), call('dashboard', { periode_id: pid }), daftar('Program'),
-      call('ksRingkasan', { periode_id: pid }).catch(() => null), daftar('Observasi'), daftar('Tinjauan_Dokumen'), daftar('Wawancara'), daftar('FGD_Skor')]);
+    const [h, d, prog, ks, obs, td, wwc, fgd, rk] = await Promise.all([call('skor', { periode_id: pid }), call('dashboard', { periode_id: pid }), daftar('Program'),
+      call('ksRingkasan', { periode_id: pid }).catch(() => null), daftar('Observasi'), daftar('Tinjauan_Dokumen'), daftar('Wawancara'), daftar('FGD_Skor'), daftar('Program_Ringkas')]);
     const per = S.boot.periode.find(p => String(p.periode_id) === String(pid)) || {};
     const v = Object.assign(lapAwal(), lapBaca(pid));
-    lapTampil(lapHtml(h, d, per, v, prog, { ks, obs, td, wwc, fgd, target: lapTargetKs() }), per);
+    lapTampil(lapHtml(h, d, per, v, prog, { ks, obs, td, wwc, fgd, rk, target: lapTargetKs() }), per);
     $('#lp-info').textContent = '';
   } catch (e) { $('#lp-info').textContent = e.net ? 'Laporan butuh sinyal untuk menghitung skor.' : e.message; toast($('#lp-info').textContent, 'error'); }
   finally { btn.disabled = false; }
@@ -209,7 +209,7 @@ function lapHtml(h, d, per, v, prog, x) {
   const progPer = {}; prog.forEach(p => { (progPer[String(p.kode_item)] = progPer[String(p.kode_item)] || []).push(p); });
   const belum = (s) => String(s || '').trim() === '' || String(s).trim() === '(belum diisi)';
 
-  const css = `@page{size:A4;margin:22mm 18mm 20mm 18mm;@top-right{content:"INTERNAL USE";font:bold 8.5pt Arial,sans-serif;letter-spacing:.04em;color:#333}}*{box-sizing:border-box}body{font-family:Arial,Helvetica,sans-serif;font-size:11pt;color:#000;line-height:1.5;margin:0}
+  const css = `@page{size:A4;margin:22mm 18mm 20mm 18mm;@top-right{content:"INTERNAL USE";font:bold 8.5pt Arial,sans-serif;letter-spacing:.04em;color:#333}}@page lanskap{size:A4 landscape;margin:14mm 12mm 14mm 12mm;@top-right{content:"INTERNAL USE";font:bold 8.5pt Arial,sans-serif;color:#333}}.lanskap{page:lanskap;break-before:page}table.opsi-tab{font-size:7.6pt;line-height:1.3}table.opsi-tab th{background:#38A853;color:#fff;text-transform:uppercase;font-size:7pt;vertical-align:middle}table.opsi-tab td{vertical-align:middle}table.opsi-tab td.opsi-isi{vertical-align:top}table.opsi-tab .opsi-tot td{background:#38A853;color:#fff;font-weight:bold}table.opsi-tab .opsi-naik{color:#1F4E9E}table.opsi-tab .kat{-webkit-print-color-adjust:exact;print-color-adjust:exact}table.opsi-tab th,table.opsi-tab .opsi-tot td{-webkit-print-color-adjust:exact;print-color-adjust:exact}*{box-sizing:border-box}body{font-family:Arial,Helvetica,sans-serif;font-size:11pt;color:#000;line-height:1.5;margin:0}
   .iu{text-align:right;font-size:8.5pt;font-weight:bold;letter-spacing:.04em;color:#333}@media print{.iu{display:none}}
   h1{font-size:17pt;text-align:center;margin:0;line-height:1.3}h2{font-size:12.5pt;margin:20px 0 8px;page-break-after:avoid;text-transform:uppercase}h3{font-size:11.5pt;margin:14px 0 6px;page-break-after:avoid}h4{font-size:11pt;margin:10px 0 4px;page-break-after:avoid}
   p{margin:6px 0;text-align:justify}table{width:100%;border-collapse:collapse;margin:6px 0 10px;font-size:9.5pt}th,td{border:1px solid #444;padding:4px 6px;vertical-align:top;text-align:left}th{background:#e8e8e8;text-align:center}td.n,th.n{text-align:center}
@@ -293,9 +293,15 @@ function lapHtml(h, d, per, v, prog, x) {
     `<tr><th></th><th style="text-align:left">Total</th><th class="n">1,00</th><th class="n">${lf(h.total)}</th><th class="n">${esc(h.kategori || '–')}</th></tr></tbody></table>` +
     (h.wajib_ulang ? `<p><strong>Penilaian ulang wajib dilakukan tahun berikutnya</strong> (Kepdirjen C.8–C.11) karena: ${esc(h.alasan.join('; '))}. Penilaian ulang untuk seluruh indikator paling lama 3 tahun sejak penilaian terakhir.</p>` : '');
 
+  // ---- 3.3 opsi program per parameter (format RKAB tahun berikutnya)
+  const opsiD = opsiSusun(h, prog, (x && x.rk) || [], per.periode_id);
+  b += `<section class="lanskap"><h3>3.3 Opsi Program Peningkatan Tahun ${esc(per.tahun ? Number(per.tahun) + 1 : '')}</h3>
+    <p class="kecil">Ringkasan per parameter dari menu Program Peningkatan. Nilai target = item yang memiliki program memakai target nilainya, item lain tetap pada nilai saat ini; target kategori dihitung dengan batas kategori indikator. Rincian per item ada di Lampiran 3.</p>
+    ${opsiTabelHtml(opsiD, per.tahun, false)}</section>`;
+
   // ---- 4. lampiran dan pengesahan
   const t = (n, judul, jab) => `<div><div>${judul}</div><div class="sp"></div><div><strong>${esc(cfg['ttd' + n + '_nama'] || '................................')}</strong></div><div>${esc(cfg['ttd' + n + '_jabatan'] || jab)}</div></div>`;
-  b += `<h2>4. Lampiran – Lampiran</h2><ol><li>Formulir Indikator, Parameter dan Item Pengukuran</li><li>Resume dan Hasil Pengukuran</li><li>Rekomendasi Program Peningkatan Kinerja untuk RKAB.</li></ol>
+  b += `<h2 class="pb">4. Lampiran – Lampiran</h2><ol><li>Formulir Indikator, Parameter dan Item Pengukuran</li><li>Resume dan Hasil Pengukuran</li><li>Rekomendasi Program Peningkatan Kinerja untuk RKAB.</li></ol>
     ${par(v.penutup)}<p style="text-align:right;margin-top:18px">${esc(v.kota || '..........')}, ${esc(v.tgl || '..........')}</p>
     <div class="ttd">${t(1, 'Dibuat Oleh,', 'Lead Assessor')}${t(2, 'Diketahui Oleh,', '')}${t(3, 'Disetujui Oleh,', '')}</div>`;
 

@@ -430,3 +430,19 @@ tr.pg-grp-sub td { background: var(--surface-2, #f3f4f6); font-weight: 600; font
 .asal-tab td { vertical-align: top; }
 .asal-box { margin-top: .5rem; padding: .6rem .75rem; border: 1px solid var(--border, #ddd); border-radius: 10px; display: grid; gap: .4rem; }
 .asal-teks { margin: 0; font-size: .9rem; line-height: 1.45; white-space: normal; }
+/* Program per parameter / format laporan (v1.21.0) */
+.pr-tabs { display: flex; gap: .25rem; margin-top: .75rem; border-bottom: 2px solid var(--border, #ddd); }
+.pr-tab { border: 0; background: none; font: inherit; font-weight: 600; padding: .5rem .9rem; cursor: pointer; color: var(--muted, #666); border-bottom: 3px solid transparent; margin-bottom: -2px; }
+.pr-tab.on { color: var(--text); border-bottom-color: #38A853; }
+table.opsi-tab { border-collapse: collapse; width: 100%; font-size: .8rem; min-width: 1400px; }
+table.opsi-tab th, table.opsi-tab td { border: 1px solid #555; padding: .3rem .4rem; }
+table.opsi-tab th { background: #38A853; color: #fff; text-transform: uppercase; font-size: .72rem; text-align: center; }
+table.opsi-tab td.n { text-align: center; }
+table.opsi-tab td.opsi-isi { vertical-align: top; line-height: 1.4; }
+table.opsi-tab .opsi-tot td { background: #38A853; color: #fff; font-weight: 700; }
+table.opsi-tab .opsi-naik { color: #1F4E9E; font-weight: 700; }
+.opsi-aksi { margin-top: .35rem; display: flex; gap: .4rem; align-items: center; flex-wrap: wrap; }
+.opsi-aksi .btn { padding: .1rem .5rem; font-size: .75rem; }
+.opsi-tanda { font-size: .72rem; background: #fff4cc; color: #7a4a00; padding: .05rem .4rem; border-radius: 6px; }
+.opsi-kosong { color: var(--muted, #888); }
+.rk-auto { white-space: pre-wrap; font-size: .8rem; background: var(--surface-2, #f3f4f6); padding: .5rem; border-radius: 8px; }

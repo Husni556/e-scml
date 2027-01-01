@@ -94,11 +94,11 @@ const SCHEMA = {
     Object.assign({}, PERIODE_F, { hideList: true }), Object.assign({}, ITEM_F, { lk: 'Item' }),
     { k: 'temuan', l: 'Catatan / temuan item', t: 'textarea', hideList: true, h: 'Masuk kolom "Catatan per item pengukuran" di laporan, mis. "Temuan saat observasi masih ditemukan pekerja yang belum memahami bahaya pekerjaannya."' },
     { k: 'reff', l: 'Reff metode', hideList: true, h: 'Mis. "Tinjauan Dokumen & Wawancara". Kosongkan agar diisi otomatis dari metode yang menilai item ini.' },
-    { k: 'nilai_awal', l: 'Nilai item saat program dibuat', lk: 'Nilai awal', t: 'number', min: 0, max: 5, step: '0.01', h: 'Terisi otomatis bila baris dibuat dari tombol "Buat dari item di bawah Proaktif".' },
+    { k: 'nilai_awal', l: 'Nilai item saat program dibuat', lk: 'Nilai awal', t: 'number', min: 0, max: 5, step: '0.01', h: 'Terisi otomatis dari nilai item sekarang (MIN antar metode) begitu item dipilih.' },
     { k: 'opsi_program', l: 'Opsi program peningkatan', t: 'textarea', req: true, lk: 'Program' },
     { k: 'durasi', l: 'Durasi', h: 'Mis. 6 bulan, Jan–Jun 2027.', hideList: true },
     { k: 'sasaran', l: 'Sasaran', t: 'textarea', hideList: true },
-    { k: 'target_nilai', l: 'Target nilai (1–5)', lk: 'Target', t: 'number', min: 1, max: 5, step: '0.01' },
+    { k: 'target_nilai', l: 'Target nilai (1–5)', lk: 'Target', t: 'number', min: 1, max: 5, step: '0.01', h: 'Otomatis naik satu tingkat dari nilai sekarang (maks 5). Boleh diubah.' },
     { k: 'pic', l: 'PIC' },
     { k: 'due_date', l: 'Tenggat', t: 'date' },
     { k: 'status', l: 'Status', t: 'select', opts: ['Rencana', 'Berjalan', 'Selesai', 'Tertunda'] },
@@ -300,7 +300,7 @@ function logout(silent) {
   if (!silent) toast('Anda sudah keluar.');
 }
 
-const APP_VER = typeof APP_VERSION === 'string' ? APP_VERSION : '1.20.0';
+const APP_VER = typeof APP_VERSION === 'string' ? APP_VERSION : '1.21.0';
 const HC_DEFAULT = { pembuat: 'Husni Syahuri', tahun: '2026', kontak: 'husni.mpenk@gmail.com' };
 
 function hakCipta() {
@@ -872,8 +872,17 @@ function renderProgram() {
     html: `<div class="card"><div class="card-head"><div><h3>Program peningkatan</h3>
       <p class="muted small">Dasar: Kepdirjen bagian G. Program untuk item di bawah Proaktif (nilai &lt; 4) yang disahkan Komite Keselamatan Pertambangan dimuat di RKAB K3 tahun berikutnya. Catatan temuan dan opsi program di sini otomatis masuk bab 3 (catatan per item) dan Lampiran 3 laporan. Pantau status dan bukti penyelesaian sepanjang tahun.</p></div></div>
       <p class="small" id="pr-ring">–</p>
-      ${bisa ? '<div class="toolbar"><button class="btn secondary" id="pr-auto">Buat dari item di bawah Proaktif</button><span class="muted small" id="pr-info"></span></div>' : ''}</div>`,
+      ${bisa ? '<div class="toolbar"><button class="btn secondary" id="pr-auto">Buat dari item di bawah Proaktif</button><span class="muted small" id="pr-info"></span></div>' : ''}
+      <div class="pr-tabs" role="tablist"><button type="button" class="pr-tab${S.prTab === 'param' ? '' : ' on'}" data-prtab="item" role="tab">Per item (isian)</button><button type="button" class="pr-tab${S.prTab === 'param' ? ' on' : ''}" data-prtab="param" role="tab">Per parameter (format laporan)</button></div></div>
+      <div class="card" id="pr-param" hidden></div>`,
     bind: () => {
+      const tab = (t) => {
+        S.prTab = t; document.querySelectorAll('.pr-tab').forEach(b => b.classList.toggle('on', b.dataset.prtab === t));
+        const tbl = $('#tbl'); if (tbl) tbl.hidden = t === 'param'; $('#pr-param').hidden = t !== 'param';
+        if (t === 'param') prParamRender();
+      };
+      document.querySelectorAll('.pr-tab').forEach(b => b.addEventListener('click', () => tab(b.dataset.prtab)));
+      setTimeout(() => { const fp = $('#f-periode'); if (fp) fp.addEventListener('change', () => { if (S.prTab === 'param') prParamRender(); }); if (S.prTab === 'param') tab('param'); }, 0);
       const ring = () => { const pid = ($('#f-periode') || {}).value; const rows = (S.cache.Program || []).filter(r => !pid || String(r.periode_id) === String(pid)); const el = $('#pr-ring'); if (el) el.innerHTML = rows.length ? programRingkas(rows) : 'Belum ada program di periode ini.'; };
       setTimeout(() => { const fp = $('#f-periode'); if (fp) fp.addEventListener('change', ring); ring(); }, 0);
       S.programRing = ring;
@@ -886,6 +895,16 @@ function renderProgram() {
           const ada = new Set((S.cache.Program || []).filter(r => String(r.periode_id) === String(pid)).map(r => String(r.kode_item)));
           const baru = programItemLemah(h).filter(x => !ada.has(String(x.kode)));
           let A = {}; try { A = await muatAsal(pid, true); } catch (e) { A = {}; }
+          // Baris lama yang nilai item / target-nya kosong dilengkapi otomatis (kolom lain tidak diubah).
+          const nilaiX = {}; h.indikator.forEach(i => i.sub.forEach(s => s.items.forEach(it => { if (it.x != null) nilaiX[String(it.kode)] = it.x; })));
+          const kosong = (v) => v == null || String(v).trim() === '';
+          const lengkapi = (S.cache.Program || []).filter(r => String(r.periode_id) === String(pid) && nilaiX[String(r.kode_item)] != null && (kosong(r.nilai_awal) || kosong(r.target_nilai)));
+          if (lengkapi.length) {
+            const items = lengkapi.map(r => { const row = {}; SCHEMA.Program.cols.forEach(c => { row[c.k] = r[c.k] == null ? '' : r[c.k]; }); row.id = r.id; const x = nilaiX[String(r.kode_item)];
+              if (kosong(row.nilai_awal)) row.nilai_awal = Math.round(x * 100) / 100; if (kosong(row.target_nilai)) row.target_nilai = Math.min(5, Math.floor(x) + 1); return { sheet: 'Program', row }; });
+            for (let i = 0; i < items.length; i += 50) { const r = await api('saveBatch', { items: items.slice(i, i + 50) }); if (!r.success) throw new Error(r.net ? 'Butuh sinyal.' : r.message); }
+            if (!baru.length) { info.textContent = `${lengkapi.length} baris lama dilengkapi nilai item & target.`; toast(info.textContent); navigate('Program'); return; }
+          }
           if (!baru.length) { info.textContent = 'Tidak ada item baru di bawah Proaktif (semua sudah punya program, atau belum ada nilai).'; return; }
           if (!confirm(`Buat ${baru.length} baris program untuk item di bawah Proaktif? Kolom opsi program diisi "(belum diisi)" dan bisa diubah.`)) { info.textContent = ''; return; }
           let ok = 0, gagal = 0;
@@ -901,6 +920,48 @@ function renderProgram() {
       });
     }
   });
+}
+
+// ---------- Program per parameter (format laporan) + tulis ulang ringkasan ----------
+async function prParamRender() {
+  const box = $('#pr-param'); if (!box) return;
+  const pid = ($('#f-periode') || {}).value; if (!pid) { box.innerHTML = '<p class="muted">Pilih periode dulu.</p>'; return; }
+  box.innerHTML = '<p class="muted">Menyusun ringkasan per parameter…</p>';
+  try {
+    const [h, rk] = await Promise.all([call('skor', { periode_id: pid }), call('list', { sheet: 'Program_Ringkas' }).catch(() => [])]);
+    const prog = (S.cache.Program || []).filter(r => String(r.periode_id) === String(pid));
+    S.prRingkas = (rk || []).filter(r => String(r.periode_id) === String(pid));
+    const d = opsiSusun(h, prog, S.prRingkas, pid), per = S.boot.periode.find(p => String(p.periode_id) === String(pid)) || {};
+    const bisa = canWrite('Program');
+    box.innerHTML = `<div class="card-head"><div><h3>Opsi Program Peningkatan Tahun ${esc(per.tahun ? Number(per.tahun) + 1 : '')}</h3>
+      <p class="muted small">Pratinjau tabel laporan dan Excel. Opsi, durasi, dan sasaran digabung otomatis dari isian per item di parameter itu (yang kembar tidak diulang, "(belum diisi)" dilewati). Nilai target = item ber-program memakai Target nilai, item lain tetap di nilai sekarang. ${bisa ? '<strong>Tulis ulang ringkasan</strong> bila gabungan otomatis kurang enak dibaca; isian per item tidak berubah.' : ''}</p></div></div>
+      <div class="table-wrap">${opsiTabelHtml(d, per.tahun, bisa)}</div>`;
+    box.querySelectorAll('[data-opsi-ubah]').forEach(b => b.addEventListener('click', () => {
+      let s0 = null; d.ind.forEach(i => i.subs.forEach(s => { if (s.kode === b.dataset.opsiUbah) s0 = s; }));
+      if (s0) prRingkasForm(pid, s0);
+    }));
+  } catch (e) { box.innerHTML = `<p class="telat">${esc(e.net ? 'Ringkasan butuh sinyal untuk menghitung skor.' : e.message)}</p>`; }
+}
+function prRingkasForm(pid, s) {
+  const r = s.ubah || {}, gab = (a) => a.map(x => '- ' + x).join('\n');
+  $('#modal-title').textContent = 'Tulis ulang ringkasan · Parameter ' + s.kode + ' ' + s.nama;
+  const ta = (k, l, v, n) => `<label><span>${l}</span><textarea id="rk-${k}" rows="${n}">${esc(v)}</textarea></label>`;
+  $('#modal-form').innerHTML = `<p class="muted small">Teks ini dipakai di tabel laporan dan Excel untuk parameter ${esc(s.kode)}. Kosongkan kolom untuk memakai gabungan otomatis kolom itu. Satu butir per baris (awali "-" boleh).</p>
+    ${ta('opsi_program', 'Opsi program', r.opsi_program || gab(s.auto.opsi), 9)}${ta('durasi', 'Rencana durasi pelaksanaan', r.durasi || gab(s.auto.durasi), 2)}${ta('sasaran', 'Sasaran program', r.sasaran || gab(s.auto.sasaran), 3)}
+    <details class="small"><summary>Gabungan otomatis dari isian per item (${s.nProgram} baris program)</summary><pre class="rk-auto">${esc(gab(s.auto.opsi) || '(kosong)')}</pre></details>
+    <div class="form-actions">${s.ubah ? '<button type="button" class="btn ghost" id="rk-reset">Kembalikan ke otomatis</button>' : ''}<button type="button" class="btn ghost" id="rk-batal">Batal</button><button type="submit" class="btn">Simpan</button></div>`;
+  $('#modal').hidden = false; $('#modal-close').onclick = closeForm; $('#rk-batal').onclick = closeForm;
+  $('#modal-form').onsubmit = async (e) => {
+    e.preventDefault();
+    const row = { id: pid + '|' + s.kode, periode_id: pid, parameter: s.kode };
+    ['opsi_program', 'durasi', 'sasaran'].forEach(k => { const v = $('#rk-' + k).value.trim(); row[k] = v === gab(s.auto[k === 'opsi_program' ? 'opsi' : k]).trim() ? '' : v; });
+    try { const res = await api('save', { sheet: 'Program_Ringkas', row }); if (!res.success) throw new Error(res.net ? 'Butuh sinyal untuk menyimpan ringkasan.' : res.message); closeForm(); toast('Ringkasan parameter ' + s.kode + ' tersimpan.', 'ok'); prParamRender(); }
+    catch (err) { toast(err.message, 'error'); }
+  };
+  if ($('#rk-reset')) $('#rk-reset').onclick = async () => {
+    if (!confirm('Hapus ringkasan tulis ulang parameter ' + s.kode + ' dan kembali ke gabungan otomatis?')) return;
+    try { await call('delete', { sheet: 'Program_Ringkas', key: pid + '|' + s.kode }); closeForm(); toast('Kembali ke gabungan otomatis.'); prParamRender(); } catch (err) { toast(err.message, 'error'); }
+  };
 }
 
 // Muat ulang daftar dengan kartu atasnya (Program, Kuesioner) agar tidak hilang setelah simpan/hapus.
@@ -1077,6 +1138,15 @@ function openForm(sheet, row, pre) {
         box.innerHTML = '<p class="muted small">Memuat catatan dari nilai terendah…</p>';
         try {
           const A = await muatAsal(pid), a = A[kode], t = asalTeks(a);
+          // Nilai item & target otomatis: nilai = nilai item sekarang (MIN antar metode); target = naik satu tingkat (maks 5). Hanya mengisi kolom yang kosong.
+          const nf = document.getElementById('fld-nilai_awal'), tf = document.getElementById('fld-target_nilai');
+          if (a && nf && String(nf.value).trim() === '') { nf.value = Math.round(a.x * 100) / 100; nf.dispatchEvent(new Event('input', { bubbles: true })); }
+          if (a && tf && String(tf.value).trim() === '') { tf.value = Math.min(5, Math.floor(a.x) + 1); tf.dispatchEvent(new Event('input', { bubbles: true })); }
+          if (a && tf && !document.getElementById('tg-info')) {
+            const hi = document.createElement('p'); hi.id = 'tg-info'; hi.className = 'small muted'; tf.insertAdjacentElement('afterend', hi);
+            const cek = () => { const v = Number(String(tf.value).replace(',', '.')); hi.innerHTML = tf.value === '' ? '' : v <= a.x ? `<span class="telat">Target (${esc(tf.value)}) tidak lebih tinggi dari nilai sekarang ${fmt(a.x, 2)}. Usulan otomatis: ${Math.min(5, Math.floor(a.x) + 1)}.</span>` : `Nilai sekarang ${fmt(a.x, 2)} → target ${esc(tf.value)} (${esc(['Dasar', 'Reaktif', 'Terencana', 'Proaktif', 'Resilient'][Math.max(0, Math.min(4, Math.floor(v) - 1))])}).`; };
+            tf.addEventListener('input', cek); cek();
+          }
           box.innerHTML = `<div class="asal-head"><strong>Catatan dari nilai terendah</strong>${a ? ` · nilai ${fmt(a.x, 2)} dari ${esc(t.reff)}` : ''}</div>
             ${a ? (t.temuan ? `<p class="asal-teks">${esc(t.temuan).replace(/\n/g, '<br>')}</p>` : '<p class="muted small">Isian sumber nilai terendah belum punya catatan.</p>') : '<p class="muted small">Item ini belum punya nilai di periode ini.</p>'}
             ${a && canWrite('Program') ? '<button type="button" class="btn secondary" id="asal-salin">Salin ke Catatan temuan &amp; Reff</button>' : ''}`;

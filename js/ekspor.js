@@ -45,15 +45,60 @@ function eksPetaBaris(ws) {
   return peta;
 }
 
+// Lembar "Opsi Program": format "Opsi Program Peningkatan Tahun N+1" per parameter (sama dengan tabel 3.3 laporan).
+function eksOpsiSheet(wb, d, per) {
+  const old = wb.getWorksheet('Opsi Program'); if (old) wb.removeWorksheet(old.id);
+  const ws = wb.addWorksheet('Opsi Program', { properties: { tabColor: { argb: 'FF38A853' } }, pageSetup: { orientation: 'landscape', paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
+  const thn = Number(per.tahun) || '', thn1 = thn ? thn + 1 : '';
+  ws.columns = [5, 22, 6, 32, 10, 10, 12, 70, 13, 16, 10, 13].map(w => ({ width: w }));
+  ws.mergeCells('A1:L1'); ws.getCell('A1').value = 'OPSI PROGRAM PENINGKATAN TAHUN ' + thn1; ws.getCell('A1').font = { bold: true, size: 16 };
+  const hijau = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF38A853' } }, garis = { style: 'thin', color: { argb: 'FF000000' } };
+  const kotak = { top: garis, left: garis, bottom: garis, right: garis };
+  const hd = ['NO', 'INDIKATOR', 'PARAMETER', '', 'NILAI MAKSIMUM', 'NILAI CAPAIAN ' + thn, 'KATEGORI CAPAIAN', 'OPSI PROGRAM', 'RENCANA DURASI PELAKSANAAN', 'SASARAN PROGRAM', 'NILAI TARGET ' + thn1, 'TARGET KATEGORI CAPAIAN'];
+  const rh = ws.getRow(3); hd.forEach((t, i) => { rh.getCell(i + 1).value = t; }); ws.mergeCells('C3:D3'); rh.height = 42;
+  rh.eachCell({ includeEmpty: true }, c => { c.fill = hijau; c.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 9 }; c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }; c.border = kotak; });
+  const warna = (k) => { const w = OPSI_WARNA[k]; return w ? { fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF' + w[0].slice(1) } }, font: { bold: true, color: { argb: 'FF' + w[1].slice(1) } } } : {}; };
+  const daftar = (a) => a.map(x => '- ' + x).join('\n'), satu = (a) => a.length <= 1 ? (a[0] || '') : daftar(a);
+  let r = 4;
+  d.ind.forEach(i => {
+    const r0 = r;
+    i.subs.forEach(s => {
+      const row = ws.getRow(r);
+      row.values = [i.no, i.nama, s.kode, s.nama, s.bobot, Math.round(s.skor * 10000) / 10000, i.kategori || '', daftar(s.opsi), satu(s.durasi), satu(s.sasaran), Math.round(s.target * 10000) / 10000, i.targetKat || ''];
+      row.height = Math.max(30, 13 * Math.max(1, s.opsi.length, s.sasaran.length));
+      r++;
+    });
+    const rt = ws.getRow(r); rt.values = ['', 'Total Nilai Indikator', '', '', i.bobot, Math.round(i.skor * 10000) / 10000, '', '', '', '', Math.round(i.target * 10000) / 10000, ''];
+    ws.mergeCells(r, 2, r, 4); rt.eachCell({ includeEmpty: true }, c => { c.fill = hijau; c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; });
+    if (i.subs.length) {
+      ws.mergeCells(r0, 1, r, 1); if (i.subs.length > 1) { ws.mergeCells(r0, 2, r - 1, 2); ws.mergeCells(r0, 7, r - 1, 7); ws.mergeCells(r0, 12, r - 1, 12); }
+      Object.assign(ws.getCell(r0, 7), warna(i.kategori)); Object.assign(ws.getCell(r0, 12), warna(i.targetKat));
+    }
+    r++;
+  });
+  const rg = ws.getRow(r); rg.values = ['', 'Total Nilai', '', '', 1, Math.round(d.total * 10000) / 10000, '', '', '', '', Math.round(d.totalTarget * 10000) / 10000, d.totalKat || ''];
+  ws.mergeCells(r, 1, r, 4); rg.eachCell({ includeEmpty: true }, c => { c.fill = hijau; c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; });
+  for (let y = 4; y <= r; y++) {
+    ws.getRow(y).eachCell({ includeEmpty: true }, (c, x) => {
+      c.border = kotak;
+      c.alignment = { vertical: x === 8 ? 'top' : 'middle', horizontal: [1, 3, 5, 6, 7, 9, 10, 11, 12].includes(x) ? 'center' : 'left', wrapText: true };
+      if ([5, 6, 11].includes(x)) c.numFmt = '0.00';
+      if (!c.font || !c.font.bold) c.font = Object.assign({ size: 9 }, c.font || {});
+    });
+  }
+  ws.views = [{ state: 'frozen', ySplit: 3 }];
+  return ws;
+}
+
 async function eksporExcel(pid) {
   if (!pid) throw new Error('Pilih periode dulu.');
   const per = S.boot.periode.find(p => String(p.periode_id) === String(pid)) || {};
   const daftar = (sheet) => call('list', { sheet }).then(r => (r || []).filter(x => String(x.periode_id) === String(pid))).catch(() => []);
-  const [ExcelJS, tpl, h, td, anl, pj, obs, wwc, fgd, ks, resp] = await Promise.all([
+  const [ExcelJS, tpl, h, td, anl, pj, obs, wwc, fgd, ks, resp, prog, rk] = await Promise.all([
     eksMuatPustaka(),
     fetch('data/templat_penilaian.xlsx', { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error('Templat Excel tidak ditemukan (data/templat_penilaian.xlsx).'); return r.arrayBuffer(); }),
     call('skor', { periode_id: pid }), daftar('Tinjauan_Dokumen'), daftar('Analisis'), daftar('Pengujian'), daftar('Observasi'), daftar('Wawancara'), daftar('FGD_Skor'), daftar('Kuesioner'),
-    call('list', { sheet: 'Responden' }).catch(() => [])
+    call('list', { sheet: 'Responden' }).catch(() => []), daftar('Program'), daftar('Program_Ringkas')
   ]);
   const wb = new ExcelJS.Workbook(); await wb.xlsx.load(tpl);
   const item = {}; h.indikator.forEach(i => i.sub.forEach(s => s.items.forEach(it => { item[String(it.kode)] = it; })));
@@ -128,6 +173,7 @@ async function eksporExcel(pid) {
   if (tidakAda.length) baris.push(['Item tanpa baris di templat', tidakAda.join(', ')]);
   baris.forEach(b => inf.addRow(b)); inf.getColumn(1).font = { bold: true }; inf.getRow(1).font = { bold: true, size: 13 };
   inf.eachRow(r => { r.alignment = { wrapText: true, vertical: 'top' }; });
+  eksOpsiSheet(wb, opsiSusun(h, prog, rk, pid), per);
   wb.calcProperties = Object.assign({}, wb.calcProperties, { fullCalcOnLoad: true });
 
   const buf = await wb.xlsx.writeBuffer();
