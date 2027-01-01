@@ -162,14 +162,18 @@ function lapKeWord(fd, fw) {
     if (tag === 'td' || tag === 'th') {
       st.push(`vertical-align:${/^(top|bottom|middle)$/.test(cs.verticalAlign) ? cs.verticalAlign : 'top'}`, `padding:${pt(cs.paddingTop)}pt ${pt(cs.paddingRight)}pt ${pt(cs.paddingBottom)}pt ${pt(cs.paddingLeft)}pt`);
       const tb = el.closest('table'), lw = tb ? tb.getBoundingClientRect().width : 0, w = el.getBoundingClientRect().width;
-      if (lw && w && el.colSpan === 1) k.setAttribute('width', Math.max(1, Math.round(w / lw * 100)) + '%');
+      const wp = /%$/.test(el.style.width || '') ? el.style.width : '';   // lebar % yang ditetapkan di HTML lebih diutamakan
+      if (wp) { k.setAttribute('width', wp); st.push('width:' + wp); }
+      else if (lw && w && el.colSpan === 1) k.setAttribute('width', Math.max(1, Math.round(w / lw * 100)) + '%');
+      if (cs.whiteSpace === 'nowrap') st.push('white-space:nowrap');
     }
     if (/^(td|th|table|div|p|h\d)$/.test(tag)) ['Top', 'Right', 'Bottom', 'Left'].forEach(sd => {
       const w = parseFloat(cs['border' + sd + 'Width']), ss = cs['border' + sd + 'Style'];
       if (w > 0 && ss !== 'none' && ss !== 'hidden') st.push(`border-${sd.toLowerCase()}:${Math.max(0.5, pt(w))}pt ${ss === 'dashed' ? 'dashed' : 'solid'} ${hex(cs['border' + sd + 'Color']) || '#000000'}`);
       else if (tag === 'td' || tag === 'th') st.push(`border-${sd.toLowerCase()}:none`);
     });
-    if (tag === 'table') { k.setAttribute('border', '0'); k.setAttribute('cellspacing', '0'); k.setAttribute('cellpadding', '0'); k.setAttribute('width', '100%'); st.push('border-collapse:collapse', 'width:100%', 'mso-table-lspace:0', 'mso-table-rspace:0'); }
+    if (tag === 'col') { st.length = 0; if (el.style.width) { st.push('width:' + el.style.width); k.setAttribute('width', el.style.width); } k.setAttribute('style', st.join(';')); return; }
+    if (tag === 'table') { if (el.style.tableLayout === 'fixed') st.push('table-layout:fixed'); k.setAttribute('border', '0'); k.setAttribute('cellspacing', '0'); k.setAttribute('cellpadding', '0'); k.setAttribute('width', '100%'); st.push('border-collapse:collapse', 'width:100%', 'mso-table-lspace:0', 'mso-table-rspace:0'); }
     if (tag === 'tr' && el.parentElement && el.parentElement.tagName === 'THEAD') st.push('mso-yfti-tbllook:1184');
     if (tag === 'img') {
       const r = el.getBoundingClientRect(), w = Math.round(r.width * 0.75), h = Math.round(r.height * 0.75);

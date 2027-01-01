@@ -66,21 +66,22 @@ const opsiSatu = (a) => a.length <= 1 ? opsiEsc(a[0] || '') : a.map(x => '- ' + 
 function opsiTabelHtml(d, tahun, edit) {
   const th = (t, w) => `<th style="${w ? 'width:' + w + ';' : ''}">${t}</th>`;
   const thn = Number(tahun) || '', thn1 = thn ? thn + 1 : '';
-  let b = `<table class="opsi-tab"><thead><tr>${th('No', '3%')}${th('Indikator', '11%')}<th colspan="2" style="width:17%">Parameter</th>${th('Nilai Maksimum', '6%')}${th('Nilai Capaian ' + thn, '6%')}${th('Kategori Capaian', '7%')}${th('Opsi Program')}${th('Rencana Durasi Pelaksanaan', '7%')}${th('Sasaran Program', '8%')}${th('Nilai Target ' + thn1, '6%')}${th('Target Kategori Capaian', '7%')}</tr></thead><tbody>`;
+  // Lebar kolom tetap (jumlah 100%) di sel kepala: dipakai layar, PDF, Word, dan LibreOffice (yang hanya membaca lebar baris pertama).
+  let b = `<table class="opsi-tab" style="width:100%">${''}<thead><tr>${th('No', '3%')}${th('Indikator', '10%')}${th('Parameter', '17%')}${th('Nilai Maksimum', '5%')}${th('Nilai Capaian ' + thn, '5%')}${th('Kategori Capaian', '7%')}${th('Opsi Program', '30%')}${th('Rencana Durasi Pelaksanaan', '7%')}${th('Sasaran Program', '8%')}${th('Nilai Target ' + thn1, '4%')}${th('Target Kategori Capaian', '4%')}</tr></thead><tbody>`;
   d.ind.forEach(i => {
     const n = i.subs.length + 1;
     i.subs.forEach((s, k) => {
       const naik = s.target > s.skor + 1e-9;
       b += `<tr>${k === 0 ? `<td class="n" rowspan="${n}">${i.no}</td><td rowspan="${i.subs.length}"><strong>${opsiEsc(i.nama)}</strong></td>` : ''}
-        <td class="n">${opsiEsc(s.kode)}</td><td>${opsiEsc(s.nama)}</td><td class="n">${opsiF(s.bobot)}</td><td class="n">${opsiF(s.skor)}</td>
+        <td><strong>${opsiEsc(s.kode)}</strong>&nbsp; ${opsiEsc(s.nama)}</td><td class="n">${opsiF(s.bobot)}</td><td class="n">${opsiF(s.skor)}</td>
         ${k === 0 ? `<td class="n kat" rowspan="${i.subs.length}" style="${opsiSel(i.kategori)}"><strong>${opsiEsc(i.kategori || '–')}</strong></td>` : ''}
         <td class="opsi-isi">${opsiDaftar(s.opsi) || '<span class="opsi-kosong">–</span>'}${edit ? `<div class="opsi-aksi">${s.ubah ? '<span class="opsi-tanda">ditulis ulang</span> ' : ''}<button type="button" class="btn ghost" data-opsi-ubah="${opsiEsc(s.kode)}">Tulis ulang ringkasan</button></div>` : ''}</td>
         <td class="n">${opsiSatu(s.durasi)}</td><td class="n">${opsiSatu(s.sasaran)}</td>
         <td class="n${naik ? ' opsi-naik' : ''}">${opsiF(s.target)}</td>
         ${k === 0 ? `<td class="n kat" rowspan="${i.subs.length}" style="${opsiSel(i.targetKat)}"><strong>${opsiEsc(i.targetKat || '–')}</strong></td>` : ''}</tr>`;
     });
-    b += `<tr class="opsi-tot"><td colspan="3">Total Nilai Indikator</td><td class="n">${opsiF(i.bobot)}</td><td class="n">${opsiF(i.skor)}</td><td colspan="4"></td><td class="n">${opsiF(i.target)}</td><td></td></tr>`;
+    b += `<tr class="opsi-tot"><td colspan="2">Total Nilai Indikator</td><td class="n">${opsiF(i.bobot)}</td><td class="n">${opsiF(i.skor)}</td><td colspan="4"></td><td class="n">${opsiF(i.target)}</td><td></td></tr>`;
   });
-  b += `<tr class="opsi-tot"><td colspan="4">Total Nilai</td><td class="n">1,00</td><td class="n">${opsiF(d.total)}</td><td colspan="4"></td><td class="n">${opsiF(d.totalTarget)}</td><td class="n">${opsiEsc(d.totalKat || '')}</td></tr></tbody></table>`;
+  b += `<tr class="opsi-tot"><td colspan="3">Total Nilai</td><td class="n">1,00</td><td class="n">${opsiF(d.total)}</td><td colspan="4"></td><td class="n">${opsiF(d.totalTarget)}</td><td class="n">${opsiEsc(d.totalKat || '')}</td></tr></tbody></table>`;
   return b;
 }
